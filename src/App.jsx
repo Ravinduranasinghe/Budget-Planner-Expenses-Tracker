@@ -1,0 +1,78 @@
+import React,{useEffect,useMemo,useState} from 'react';
+import {onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
+import {collection,doc,onSnapshot,query,orderBy,limit,where} from 'firebase/firestore';
+import {auth,db,provider} from './firebase';
+import {createHousehold,createInvite,joinHousehold,findHousehold,addExpense,deleteExpense,restoreExpense,setPlanned} from './data';
+import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
+import {status,monthSummary,totalPlanned} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
+
+export default function App(){
+  const [user,setUser]=useState(undefined),[hh,setHh]=useState(undefined),[err,setErr]=useState('');
+  useEffect(()=>onAuthStateChanged(auth,async u=>{setUser(u);setHh(u?await findHousehold(u.uid).catch(e=>(setErr(e.message),null)):null);}),[]);
+  if(user===undefined||(user&&hh===undefined))return <main><p>Loading…</p></main>;
+  if(!user)return <main><h1>Family Budget</h1><div className="card"><p>Sign in with Google to continue.</p><button onClick={()=>signInWithPopup(auth,provider).catch(e=>setErr(e.message))}>Sign in with Google</button><p className="mu">{err}</p></div></main>;
+  if(!hh)return <Setup user={user} onDone={async()=>setHh(await findHousehold(user.uid))}/>;
+  return <Home user={user} hh={hh}/>;
+}
+
+function Setup({user,onDone}){
+  const [code,setCode]=useState(''),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+  const run=f=>async()=>{setBusy(true);setErr('');try{await f();await onDone();}catch(e){setErr(e.message);}setBusy(false);};
+  return <main><h1>Set up your household</h1>
+    <div className="card"><h2>Start a new household</h2><p className="mu">Seeds the Rs. 152,000 plan.</p><button disabled={busy} onClick={run(()=>createHousehold(user))}>Create household</button></div>
+    <div className="card"><h2>Join with an invite code</h2><input placeholder="Invite code" value={code} onChange={e=>setCode(e.target.value)}/><br/><br/><button className="ghost" disabled={busy||!code} onClick={run(()=>joinHousehold(user,code))}>Join</button></div>
+    <p className="mu">{err}</p></main>;
+}
+
+function Home({user,hh}){
+  const [cats,setCats]=useState([]),[sums,setSums]=useState({}),[exps,setExps]=useState([]),[adding,setAdding]=useState(false),[invite,setInvite]=useState(''),[sync,setSync]=useState({pending:false,at:null});
+  const today=todayColombo(),p=useMemo(()=>periodFor(today,hh.startDay||1),[today,hh.startDay]);
+  useEffect(()=>{
+    const base=['households',hh.id];
+    const u1=onSnapshot(query(collection(db,...base,'categories'),orderBy('order')),s=>setCats(s.docs.map(d=>({id:d.id,...d.data()}))));
+    // F-189: dashboard reads only small per-period summary docs
+    const u2=onSnapshot(collection(db,...base,'periods',p.id,'summaries'),s=>{setSums(Object.fromEntries(s.docs.map(d=>[d.id,d.data().used||0])));setSync({pending:s.metadata.hasPendingWrites,at:s.metadata.fromCache&&!s.metadata.hasPendingWrites?null:new Date()});});
+    const u3=onSnapshot(query(collection(db,...base,'expenses'),where('periodId','==',p.id),orderBy('date','desc'),limit(30)),s=>setExps(s.docs.map(d=>({id:d.id,pending:d.metadata.hasPendingWrites,...d.data()}))));
+    return()=>{u1();u2();u3();};
+  },[hh.id,p.id]);
+  const left=daysLeft(today,p),sum=monthSummary(cats,sums,left),planned=totalPlanned(cats),un=INCOME_EXPECTED-planned;
+  const name=id=>cats.find(c=>c.id===id)?.name||id;
+  return <main>
+    <div className="row"><h1>{p.label}</h1><button className="ghost sm" onClick={()=>signOut(auth)}>Sign out</button></div>
+    <p className="mu">{p.start} → {p.end} · {left} days left · {sync.pending?'Saved on this device, syncing…':'Synced'}</p>
+    <div className="card"><div className="row"><span>Allocated</span><b>{fmt(planned)}</b></div><div className="row"><span>Unallocated</span><b>{fmt(un)}</b></div>
+      {un<0&&<p style={{color:'var(--over)'}}>⚠ Allocated exceeds income by {fmt(-un)}</p>}
+      <div className="row"><span>Safe daily spend</span><b>{fmt(sum.safeDaily)}</b></div>{sum.overBy>0&&<p style={{color:'var(--over)'}}>Over by {fmt(sum.overBy)}</p>}</div>
+    {cats.map(c=>{const used=sums[c.id]||0,s=status(used,c.planned);return <div key={c.id} className={`card ${s.key}`}>
+      <div className="row"><h2>{c.name}</h2><span className="tag">{s.label}</span></div>
+      <div className="bar"><i style={{width:Math.min(100,s.pct)+'%'}}/></div>
+      <div className="row mu"><span>Used {fmt(used)} · {s.pct}%</span><span>Left {fmt(c.planned-used)} of {fmt(c.planned)}</span></div>
+      {c.type==='fixed'&&<p className="mu">Not yet itemised</p>}
+      <button className="ghost sm" onClick={()=>{const v=prompt('New planned amount (Rs.)',c.planned);if(v===null)return;const n=Math.round(+v);if(!(n>=0))return;const r=prompt('Reason for change');if(!r)return;setPlanned(hh.id,user,c,n,r);}}>Adjust</button>
+    </div>;})}
+    <h2>Recent expenses</h2>
+    {exps.map(x=><div key={x.id} className="card" style={{opacity:x.deleted?.5:1}}>
+      <div className="row"><b>{fmt(x.amount)}</b><span className="mu">{x.date}{x.pending?' · Saved on this device':''}</span></div>
+      <div className="mu">{name(x.categoryId)} · {x.method} · {x.paidByName||'—'}{x.note?` · ${x.note}`:''}</div>
+      {x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x)}>Restore</button>
+        :<button className="ghost sm" onClick={()=>confirm('Delete this expense? You can restore it for 30 days.')&&deleteExpense(hh.id,user,x)}>Delete</button>}
+    </div>)}
+    <div className="card"><h2>Invite your wife</h2><button className="ghost" onClick={async()=>setInvite(await createInvite(hh.id,user))}>New invite code (7 days, single use)</button>{invite&&<p style={{wordBreak:'break-all'}}><b>{invite}</b></p>}</div>
+    <button className="fab" onClick={()=>setAdding(true)}>+ Add</button>
+    {adding&&<Add cats={cats} hh={hh} user={user} today={today} onClose={()=>setAdding(false)}/>}
+  </main>;
+}
+
+function Add({cats,hh,user,today,onClose}){
+  const [amt,setAmt]=useState(''),[cat,setCat]=useState(''),[sub,setSub]=useState(''),[date,setDate]=useState(today),[note,setNote]=useState(''),[method,setMethod]=useState('Cash');
+  const c=cats.find(x=>x.id===cat),ok=+amt>0&&cat;
+  const save=()=>{addExpense(hh.id,user,hh.startDay||1,{amount:Math.round(+amt),categoryId:cat,subId:sub,date,note,method});onClose();}; // offline-safe: batch queues locally
+  return <div className="sheet" onClick={onClose}><div onClick={e=>e.stopPropagation()}>
+    <input className="amt" inputMode="numeric" autoFocus placeholder="0" value={amt} onChange={e=>setAmt(e.target.value.replace(/\D/g,''))}/>
+    <div className="chips">{cats.filter(x=>x.type!=='fund'||true).map(x=><button key={x.id} className={cat===x.id?'on':''} onClick={()=>{setCat(x.id);setSub('');}}>{x.name}</button>)}</div>
+    {c?.subs?.length>0&&<div className="chips">{c.subs.map(s=><button key={s.id} className={sub===s.id?'on':''} onClick={()=>setSub(s.id)}>{s.name}</button>)}</div>}
+    <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
+    <input placeholder="Merchant or note" value={note} onChange={e=>setNote(e.target.value)}/>
+    <select value={method} onChange={e=>setMethod(e.target.value)}>{METHODS.map(m=><option key={m}>{m}</option>)}</select>
+    <button disabled={!ok} onClick={save}>Save</button></div></div>;
+}
