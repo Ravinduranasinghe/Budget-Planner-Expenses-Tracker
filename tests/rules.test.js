@@ -27,3 +27,19 @@ describe('invites',()=>{
   it('revoked invite rejected',async()=>{await assertFails(join('b','rev'));});
   it('cannot add self without invite',async()=>{const d=env.authenticatedContext('z').firestore();await assertFails(updateDoc(doc(d,'households/h1'),{members:arrayUnion('z')}));});
 });
+
+describe('household doc (member list is protected)',()=>{
+  it('member can update settings',async()=>{const d=env.authenticatedContext('a').firestore();await assertSucceeds(updateDoc(doc(d,'households/h1'),{startDay:25,lastPeriod:'2026-12-25','setup.midMonth':'done'}));});
+  it('member cannot add a third person or change members',async()=>{const d=env.authenticatedContext('a').firestore();await assertFails(updateDoc(doc(d,'households/h1'),{members:arrayUnion('z')}));await assertFails(updateDoc(doc(d,'households/h1'),{members:['z']}));});
+  it('non-member cannot update settings or replace members',async()=>{const d=env.authenticatedContext('z').firestore();await assertFails(updateDoc(doc(d,'households/h1'),{startDay:5}));await assertFails(updateDoc(doc(d,'households/h1'),{members:['z']}));});
+  it('third person cannot join once two members exist even with a fresh invite',async()=>{await join('b','good');await env.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'invites/h1_two'),{hid:'h1',used:false,revoked:false,expiresAt:Timestamp.fromMillis(Date.now()+864e5)}));await assertFails(join('c','two'));});
+});
+describe('periods, devices, categories',()=>{
+  it('member writes period plan snapshot, category and device docs',async()=>{const d=env.authenticatedContext('a').firestore();
+    await assertSucceeds(setDoc(doc(d,'households/h1/periods/2026-12-01'),{plan:{x:{planned:1}}},{merge:true}));
+    await assertSucceeds(setDoc(doc(d,'households/h1/categories/c1'),{name:'n',planned:1,subs:[],order:0}));
+    await assertSucceeds(setDoc(doc(d,'households/h1/devices/dev1'),{uid:'a',name:'Phone'}));
+    await assertSucceeds(updateDoc(doc(d,'households/h1/devices/dev1'),{revoked:true}));});
+  it('non-member cannot read or write them',async()=>{const d=env.authenticatedContext('z').firestore();
+    for(const path of ['periods/2026-12-01','categories/c1','devices/dev1']){await assertFails(setDoc(doc(d,'households/h1/'+path),{x:1}));await assertFails(getDoc(doc(d,'households/h1/'+path)));}});
+});

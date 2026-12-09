@@ -12,3 +12,10 @@ export function monthSummary(cats,used,left){
   return {remaining,safeDaily:Math.max(0,Math.floor(remaining/Math.max(1,left))),overBy:remaining<0?-remaining:0,
     spent:cats.reduce((s,c)=>s+(used[c.id]?.valueOf()||0),0)};
 }
+
+export const active=c=>c.filter(x=>!x.archived);
+// F-15: itemised total vs not-yet-itemised remainder; `over` > 0 means sub-categories exceed the parent.
+export function itemised(cat){
+  const subs=(cat.subs||[]).filter(s=>!s.archived),sum=subs.reduce((s,x)=>s+(x.planned||0),0);
+  return {sum,count:subs.length,remainder:Math.max(0,cat.planned-sum),over:Math.max(0,sum-cat.planned)};
+}

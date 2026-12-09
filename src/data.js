@@ -1,7 +1,9 @@
-import {doc,collection,writeBatch,increment,serverTimestamp,getDoc,arrayUnion} from 'firebase/firestore';
+import {doc,collection,writeBatch,increment,serverTimestamp,getDoc,arrayUnion,setDoc,updateDoc,getDocs,query,limit} from 'firebase/firestore';
 import {db} from './firebase';
 import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
+import {fmt} from './lib/money';
+import {totalPlanned} from './lib/calc';
 const hh=id=>doc(db,'households',id);
 
 // F-02/F-160: single-use, 7-day, revocable invite. Code = "<hid>.<secret>"
@@ -37,6 +39,8 @@ export async function findHousehold(uid){
   return s.empty?null:{id:s.docs[0].id,...s.docs[0].data()};
 }
 
+const catRef=(hid,cid)=>doc(db,'households',hid,'categories',cid);
+const per=(hid,pid)=>doc(db,'households',hid,'periods',pid);
 const sumRef=(hid,pid,cid)=>doc(db,'households',hid,'periods',pid,'summaries',cid);
 const hist=(hid)=>doc(collection(db,'households',hid,'history'));
 function bump(b,hid,x,sign){ // F-189 summary doc, incl. per-sub-category totals
@@ -86,10 +90,76 @@ export function restoreExpense(hid,user,x){
   b.set(doc(collection(db,'households',hid,'history')),{entity:'expense',entityId:x.id,action:'restore',by:user.uid,at:serverTimestamp()});
   return b.commit();
 }
-// F-12/F-20: budget change with who/when/old/new/reason
-export function setPlanned(hid,user,cat,amount,reason){
-  const b=writeBatch(db);
-  b.update(doc(db,'households',hid,'categories',cat.id),{planned:amount});
-  b.set(doc(collection(db,'households',hid,'history')),{entity:'category',entityId:cat.id,field:'planned',old:cat.planned,new:amount,by:user.uid,at:serverTimestamp(),reason});
+// F-12/F-20: budget change with who/when/old/new/reason. Also keeps the period's plan snapshot current (F-19).
+export const updateCategory=(hid,user,cat,patch,reason='',pid)=>{
+  const b=writeBatch(db),upd={};
+  for(const [k,v] of Object.entries(patch)){
+    if(cat[k]===v)continue;upd[k]=v;
+    const detail=k==='planned'?`${cat.name}: ${fmt(cat.planned)} → ${fmt(v)}`:k==='name'?`Renamed "${cat.name}" to "${v}"`:k==='archived'?`${v?'Archived':'Restored'} ${cat.name}`:`${cat.name}: ${k} changed`;
+    b.set(hist(hid),{entity:'category',entityId:cat.id,field:k,old:cat[k]??null,new:v,detail,by:user.uid,at:serverTimestamp(),reason});
+  }
+  if(!Object.keys(upd).length)return Promise.resolve();
+  b.update(catRef(hid,cat.id),upd);
+  if(pid&&('planned' in upd||'name' in upd))b.set(per(hid,pid),{plan:{[cat.id]:{name:upd.name??cat.name,planned:upd.planned??cat.planned}},updatedAt:serverTimestamp()},{merge:true});
+  return b.commit();
+};
+export const setPlanned=(hid,user,cat,amount,reason,pid)=>updateCategory(hid,user,cat,{planned:amount},reason,pid);
+// F-13: add a category (appended to the end) and swap order with a neighbour. Never deletes; archive instead (F-18 keeps past entries).
+export function addCategory(hid,user,{name,type,planned},order,reason,pid){
+  const id=`c-${crypto.randomUUID().slice(0,8)}`,b=writeBatch(db);
+  b.set(catRef(hid,id),{name,type,planned,subs:[],order,archived:false});
+  b.set(hist(hid),{entity:'category',entityId:id,action:'add',detail:`Added category "${name}" (${fmt(planned)})`,by:user.uid,at:serverTimestamp(),reason});
+  if(pid)b.set(per(hid,pid),{plan:{[id]:{name,planned}},updatedAt:serverTimestamp()},{merge:true});
   return b.commit();
 }
+export function swapCategories(hid,user,a,c){
+  const b=writeBatch(db);
+  b.update(catRef(hid,a.id),{order:c.order});b.update(catRef(hid,c.id),{order:a.order});
+  b.set(hist(hid),{entity:'category',entityId:a.id,action:'reorder',detail:`Moved "${a.name}" ${a.order<c.order?'down':'up'}`,by:user.uid,at:serverTimestamp()});
+  return b.commit();
+}
+// F-14/F-16: sub-categories live in an array on the category; archived ones stay so old entries still resolve.
+export function saveSubs(hid,user,cat,subs,detail,reason='',pid){
+  const b=writeBatch(db);
+  b.update(catRef(hid,cat.id),{subs});
+  b.set(hist(hid),{entity:'subcategory',entityId:cat.id,action:'subs',old:cat.subs||[],new:subs,detail:`${cat.name}: ${detail}`,by:user.uid,at:serverTimestamp(),reason});
+  if(pid)b.set(per(hid,pid),{plan:{[cat.id]:{name:cat.name,planned:cat.planned,subs:subs.filter(s=>!s.archived).map(s=>({id:s.id,name:s.name,planned:s.planned||0}))}},updatedAt:serverTimestamp()},{merge:true});
+  return b.commit();
+}
+// F-19: starting a period stores a snapshot of the plan (copied from the carried-over budget) and remembers the latest period.
+export function startPeriod(hid,user,p,cats,from){
+  const plan={};cats.forEach(c=>{plan[c.id]={name:c.name,planned:c.planned,subs:(c.subs||[]).filter(s=>!s.archived).map(s=>({id:s.id,name:s.name,planned:s.planned||0}))};});
+  const b=writeBatch(db);
+  b.set(per(hid,p.id),{start:p.start,end:p.end,plan,allocated:totalPlanned(cats),copiedFrom:from||null,startedBy:user.uid,startedAt:serverTimestamp()},{merge:true});
+  b.update(hh(hid),{lastPeriod:p.id});
+  if(from)b.set(hist(hid),{entity:'period',entityId:p.id,action:'period',detail:`Started ${p.label} with the budget from ${from}`,by:user.uid,at:serverTimestamp()});
+  return b.commit();
+}
+// F-150 / rule 11: opening entries raise Used so Remaining is right, but are flagged `opening` (never income, never "new spending").
+// Ids are deterministic so a retry cannot double count.
+export function recordOpening(hid,user,p,date,amounts){
+  const b=writeBatch(db);let total=0;
+  for(const [cid,n] of Object.entries(amounts)){
+    if(!(n>0))continue;total+=n;
+    const x={amount:n,categoryId:cid,subId:null,date:p.start,periodId:p.id,note:'Already spent before first use',merchant:'',method:'Opening'};
+    b.set(doc(db,'households',hid,'expenses',`open-${p.id}-${cid}`),{...x,opening:true,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
+    bump(b,hid,x,1);
+  }
+  b.update(hh(hid),{'setup.midMonth':'done',firstUseDate:date});
+  b.set(hist(hid),{entity:'setup',entityId:'midMonth',action:'opening',detail:`Entered ${fmt(total)} already spent before first use (${date})`,by:user.uid,at:serverTimestamp()});
+  return b.commit();
+}
+export const skipSetup=(hid,key)=>updateDoc(hh(hid),{[`setup.${key}`]:'skipped'});
+// F-102: only changed before any expense exists (see README: a mid-use change needs month close, Phase 4).
+export function setStartDay(hid,user,day){
+  const b=writeBatch(db);
+  b.update(hh(hid),{startDay:day});
+  b.set(hist(hid),{entity:'settings',entityId:'startDay',action:'edit',detail:`Period start day set to ${day}`,by:user.uid,at:serverTimestamp()});
+  return b.commit();
+}
+// F-163 per-user prefs and read marker; F-161 devices.
+export const savePrefs=(hid,uid,prefs)=>setDoc(doc(db,'households',hid,'users',uid),{prefs},{merge:true});
+export const markSeen=(hid,uid)=>setDoc(doc(db,'households',hid,'users',uid),{lastSeen:serverTimestamp()},{merge:true});
+export const touchDevice=(hid,uid,d)=>setDoc(doc(db,'households',hid,'devices',d.id),{uid,name:d.name,lastActive:serverTimestamp()},{merge:true});
+export const revokeDevice=(hid,id)=>setDoc(doc(db,'households',hid,'devices',id),{revoked:true,revokedAt:serverTimestamp()},{merge:true});
+export const hasExpenses=async hid=>!(await getDocs(query(collection(db,'households',hid,'expenses'),limit(1)))).empty;
