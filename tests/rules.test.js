@@ -43,3 +43,12 @@ describe('periods, devices, categories',()=>{
   it('non-member cannot read or write them',async()=>{const d=env.authenticatedContext('z').firestore();
     for(const path of ['periods/2026-12-01','categories/c1','devices/dev1']){await assertFails(setDoc(doc(d,'households/h1/'+path),{x:1}));await assertFails(getDoc(doc(d,'households/h1/'+path)));}});
 });
+
+describe('F-181 expense revision guard',()=>{
+  const edit=(uid,id,data)=>updateDoc(doc(env.authenticatedContext(uid).firestore(),'households/h1/expenses/'+id),data);
+  it('update must bump rev by exactly 1 (legacy entries without rev count as 0)',async()=>{await assertSucceeds(edit('a','e1',{amount:6,rev:1}));});
+  it('stale or missing rev is rejected',async()=>{await assertFails(edit('a','e1',{amount:6}));await assertFails(edit('a','e1',{amount:6,rev:0}));await assertFails(edit('a','e1',{amount:6,rev:2}));});
+  it('second edit from a stale copy is rejected after the first succeeded',async()=>{await assertSucceeds(edit('a','e1',{amount:6,rev:1}));await assertFails(edit('a','e1',{amount:7,rev:1}));await assertSucceeds(edit('a','e1',{amount:7,rev:2}));});
+  it('non-member cannot update even with a correct rev',async()=>{await assertFails(edit('z','e1',{amount:6,rev:1}));});
+  it('create is unaffected',async()=>{await assertSucceeds(setDoc(doc(env.authenticatedContext('a').firestore(),'households/h1/expenses/new1'),{amount:1,rev:0}));});
+});

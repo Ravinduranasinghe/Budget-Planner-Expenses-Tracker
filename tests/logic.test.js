@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {SEED,INCOME_EXPECTED} from '../src/lib/seed.js';
-import {totalPlanned,unallocated,status,monthSummary,itemised,active} from '../src/lib/calc.js';
+import {totalPlanned,unallocated,status,monthSummary,itemised,active,rebuild,diffSummaries,findDuplicate,filterExpenses,hasFilter,recentCategories} from '../src/lib/calc.js';
 import {buildNotes,unreadCount} from '../src/lib/notify.js';
 import {hashPin,validPin,lockoutSeconds,setPin,checkPin,hasPin,clearPin} from '../src/lib/pin.js';
 import {deviceName} from '../src/lib/device.js';
@@ -57,4 +57,35 @@ describe('F-161 device names',()=>{
 });
 describe('F-150 opening entries use period start so they land in the open period',()=>{
   it('period start belongs to its own period',()=>{const p=periodFor('2026-12-09',25);expect(periodFor(p.start,25).id).toBe(p.id);});
+});
+
+describe('I.24 rebuild and compare',()=>{
+  const ex=[{categoryId:'food',amount:500,subId:'f-out'},{categoryId:'food',amount:300,subId:'f-snk'},{categoryId:'food',amount:999,deleted:true},{categoryId:'misc',amount:100}];
+  const tr=[{from:'misc',to:'food',amount:50}];
+  it('rebuilds used, counts and sub totals; deleted entries and transfers handled',()=>{const r=rebuild(ex,tr);
+    expect(r.food).toEqual({used:800-50,count:2,subs:{'f-out':500,'f-snk':300}});expect(r.misc).toEqual({used:150,count:1,subs:{}});});
+  it('zero differences when summaries match the ledger',()=>{const r=rebuild(ex,tr);expect(diffSummaries(JSON.parse(JSON.stringify(r)),r)).toEqual([]);});
+  it('reports used, count and sub-category drift and missing or stale docs',()=>{const r=rebuild(ex,tr);
+    const s={food:{used:800,count:2,subs:{'f-out':500,'f-snk':200}},misc:{used:150,count:1},ghost:{used:10,count:1}};
+    const d=diffSummaries(s,r);expect(d.map(x=>x.id).sort()).toEqual(['food','ghost']);expect(d.find(x=>x.id==='food').subs).toEqual(['f-snk']);});
+  it('empty ledger and no summaries agree',()=>{expect(diffSummaries({},rebuild([],[]))).toEqual([]);});
+});
+describe('F-173 duplicates',()=>{
+  const list=[{id:'a',date:'2026-12-09',amount:150,method:'Cash',note:'Bus'},{id:'b',date:'2026-12-09',amount:150,method:'Cash',note:'Old',deleted:true},{id:'o',date:'2026-12-09',amount:700,method:'Opening',opening:true}];
+  it('matches same date, amount, method and note ignoring case and spaces',()=>{expect(findDuplicate(list,{date:'2026-12-09',amount:150,method:'Cash',note:' bus '})?.id).toBe('a');});
+  it('differs on amount, date, method or note',()=>{for(const o of [{amount:151},{date:'2026-12-08'},{method:'Card'},{note:'Taxi'}])expect(findDuplicate(list,{date:'2026-12-09',amount:150,method:'Cash',note:'Bus',...o})).toBe(null);});
+  it('ignores deleted and opening entries and the entry itself',()=>{expect(findDuplicate(list,{date:'2026-12-09',amount:150,method:'Cash',note:'Old'})).toBe(null);expect(findDuplicate(list,{date:'2026-12-09',amount:700,method:'Opening',note:''})).toBe(null);expect(findDuplicate(list,{id:'a',date:'2026-12-09',amount:150,method:'Cash',note:'Bus'})).toBe(null);});
+});
+describe('F-36 filters',()=>{
+  const L=[{categoryId:'food',method:'Cash',paidBy:'u1',date:'2026-12-02',amount:200},{categoryId:'food',method:'Card',paidBy:'u2',date:'2026-12-05',amount:900},{categoryId:'transport',method:'Cash',paidBy:'u2',date:'2026-12-09',amount:50}];
+  const E={cat:'',method:'',by:'',from:'',to:'',min:'',max:''};
+  it('no filter returns all',()=>{expect(filterExpenses(L,E)).toHaveLength(3);expect(hasFilter(E)).toBe(false);});
+  it('combines category, method, person, date and amount range',()=>{expect(filterExpenses(L,{...E,cat:'food',method:'Card'})).toHaveLength(1);expect(filterExpenses(L,{...E,by:'u2'})).toHaveLength(2);
+    expect(filterExpenses(L,{...E,from:'2026-12-03',to:'2026-12-09'})).toHaveLength(2);expect(filterExpenses(L,{...E,min:'100',max:'500'})).toHaveLength(1);expect(hasFilter({...E,min:'1'})).toBe(true);});
+});
+describe('F-32 recent categories',()=>{
+  const t=m=>({toMillis:()=>m});
+  it('newest first, distinct, skips deleted and opening, pending counts as newest',()=>{
+    const L=[{categoryId:'a',createdAt:t(1)},{categoryId:'b',createdAt:t(3)},{categoryId:'a',createdAt:t(2)},{categoryId:'z',createdAt:t(9),deleted:true},{categoryId:'o',createdAt:t(8),opening:true},{categoryId:'p',createdAt:null}];
+    expect(recentCategories(L)).toEqual(['p','b','a']);expect(recentCategories(L,2)).toEqual(['p','b']);});
 });

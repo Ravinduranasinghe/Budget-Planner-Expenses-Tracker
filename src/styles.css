@@ -21,3 +21,5 @@ button{background:var(--ac);color:var(--on);border:0;font-weight:600;cursor:poin
 .seg{display:flex;gap:6px}.seg button{background:transparent;color:var(--tx);border:1px solid var(--br)}.seg button.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
 .unread{border-left:4px solid var(--ac)}
 .nav button{padding:4px 2px;font-size:.85rem}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.key{min-height:56px;font-size:1.4rem;background:var(--card);color:var(--tx);border:1px solid var(--br)}
+.savebar{position:sticky;bottom:0;box-shadow:0 -8px 12px var(--card)}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}

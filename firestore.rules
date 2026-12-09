@@ -41,7 +41,12 @@ service cloud.firestore {
       // append-only history (F-186)
       match /history/{id} { allow read: if isMember(hid); allow create: if isMember(hid) && request.resource.data.by == request.auth.uid; allow update, delete: if false; }
       // expenses are never hard-deleted (F-171)
-      match /expenses/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
+      // F-181: every edit, delete or restore must bump `rev` by exactly 1, so a change made from a stale copy is rejected.
+      match /expenses/{id} {
+        allow read, create: if isMember(hid);
+        allow update: if isMember(hid) && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1;
+        allow delete: if false;
+      }
       match /categories/{id} { allow read, write: if isMember(hid); }
       match /transfers/{id} { allow read, create: if isMember(hid); allow update, delete: if false; }
       match /presets/{id} { allow read, write: if isMember(hid); }
