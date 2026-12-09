@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn(){ return request.auth != null; }
-    function isMember(hid){ return signedIn() && request.auth.uid in get(/databases/$(database)/documents/households/$(hid)).data.members; }
+    function isMember(hid){ return signedIn() && request.auth.uid in getAfter(/databases/$(database)/documents/households/$(hid)).data.members; }
     function validInvite(hid){
       let j = getAfter(/databases/$(database)/documents/households/$(hid)/joins/$(request.auth.uid)).data;
       let inv = get(/databases/$(database)/documents/invites/$(hid + '_' + j.secret)).data;
@@ -39,7 +39,9 @@ service cloud.firestore {
       match /history/{id} { allow read: if isMember(hid); allow create: if isMember(hid) && request.resource.data.by == request.auth.uid; allow update, delete: if false; }
       // expenses are never hard-deleted (F-171)
       match /expenses/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
-      match /{document=**} { allow read, write: if isMember(hid); }
+      match /categories/{id} { allow read, write: if isMember(hid); }
+      match /users/{id} { allow read, write: if isMember(hid); }
+      match /periods/{p}/summaries/{c} { allow read, write: if isMember(hid); }
     }
   }
 }
