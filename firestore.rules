@@ -25,7 +25,10 @@ service cloud.firestore {
     match /households/{hid} {
       allow create: if signedIn() && request.resource.data.members == [request.auth.uid];
       allow read: if signedIn() && request.auth.uid in resource.data.members;
-      allow update: if isMember(hid)
+      // A member may update household settings but never the member list (checked against the BEFORE state,
+      // otherwise a stranger could write members:[self] and pass isMember via getAfter).
+      allow update: if (signedIn() && request.auth.uid in resource.data.members
+                        && request.resource.data.members == resource.data.members)
         || (signedIn() && request.resource.data.members.size() == 2
             && resource.data.members.size() == 1
             && request.resource.data.members.hasAll(resource.data.members)
@@ -43,7 +46,12 @@ service cloud.firestore {
       match /transfers/{id} { allow read, create: if isMember(hid); allow update, delete: if false; }
       match /presets/{id} { allow read, write: if isMember(hid); }
       match /users/{id} { allow read, write: if isMember(hid); }
-      match /periods/{p}/summaries/{c} { allow read, write: if isMember(hid); }
+      match /periods/{p} {
+        allow read, write: if isMember(hid);
+        match /summaries/{c} { allow read, write: if isMember(hid); }
+      }
+      // F-161 device list; F-163 per-user prefs live on users/{uid}
+      match /devices/{id} { allow read, write: if isMember(hid); }
     }
   }
 }
