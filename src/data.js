@@ -12,11 +12,14 @@ export async function createHousehold(user,name='Our household'){
   SEED.forEach((c,i)=>b.set(doc(db,'households',id,'categories',c.id),{name:c.name,type:c.type,planned:c.planned,subs:c.subs,order:i,archived:false}));
   await b.commit();return id;
 }
-export async function createInvite(hid,user){
-  const secret=crypto.randomUUID().replace(/-/g,'').slice(0,12);
+export async function createInvite(hid,user,old){
+  // Lifetime code: no expiry, still single-use (household is capped at 2 members by rules) and revocable. Stored on the household doc so members can always see it.
+  const secret=crypto.randomUUID().replace(/-/g,'').slice(0,12),code=`${hid}.${secret}`;
   const b=writeBatch(db);
-  b.set(doc(db,'invites',`${hid}_${secret}`),{hid,createdBy:user.uid,expiresAt:new Date(Date.now()+7*864e5),used:false,revoked:false});
-  await b.commit();return `${hid}.${secret}`;
+  if(old){const[h,s]=old.split('.');b.update(doc(db,'invites',`${h}_${s}`),{revoked:true});}
+  b.set(doc(db,'invites',`${hid}_${secret}`),{hid,createdBy:user.uid,expiresAt:new Date('2100-01-01'),used:false,revoked:false});
+  b.update(hh(hid),{inviteCode:code});
+  await b.commit();return code;
 }
 export async function revokeInvite(code){const[h,s]=code.split('.');const b=writeBatch(db);b.update(doc(db,'invites',`${h}_${s}`),{revoked:true});await b.commit();}
 export async function joinHousehold(user,code){

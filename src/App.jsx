@@ -25,7 +25,7 @@ function Setup({user,onDone}){
 }
 
 function Home({user,hh}){
-  const [cats,setCats]=useState([]),[sums,setSums]=useState({}),[exps,setExps]=useState([]),[adding,setAdding]=useState(false),[invite,setInvite]=useState(''),[sync,setSync]=useState({pending:false,at:null});
+  const [cats,setCats]=useState([]),[sums,setSums]=useState({}),[exps,setExps]=useState([]),[adding,setAdding]=useState(false),[invite,setInvite]=useState(hh.inviteCode||''),[sync,setSync]=useState({pending:false,at:null});
   const today=todayColombo(),p=useMemo(()=>periodFor(today,hh.startDay||1),[today,hh.startDay]);
   useEffect(()=>{
     const base=['households',hh.id];
@@ -57,7 +57,12 @@ function Home({user,hh}){
       {x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x)}>Restore</button>
         :<button className="ghost sm" onClick={()=>confirm('Delete this expense? You can restore it for 30 days.')&&deleteExpense(hh.id,user,x)}>Delete</button>}
     </div>)}
-    <div className="card"><h2>Invite your wife</h2><button className="ghost" onClick={async()=>setInvite(await createInvite(hh.id,user))}>New invite code (7 days, single use)</button>{invite&&<p style={{wordBreak:'break-all'}}><b>{invite}</b></p>}</div>
+    <div className="card"><h2>Invite your wife</h2>
+      {invite?<><p style={{wordBreak:'break-all'}}><b>{invite}</b></p>
+        <button className="ghost sm" onClick={()=>navigator.clipboard?.writeText(invite)}>Copy</button>{' '}
+        <button className="ghost sm" onClick={async()=>confirm('Replace the code? The old one stops working.')&&setInvite(await createInvite(hh.id,user,invite))}>Replace code</button>
+        <p className="mu">Never expires. Works once; the household holds two people.</p></>
+      :<button className="ghost" onClick={async()=>setInvite(await createInvite(hh.id,user))}>Create lifetime invite code</button>}</div>
     <button className="fab" onClick={()=>setAdding(true)}>+ Add</button>
     {adding&&<Add cats={cats} hh={hh} user={user} today={today} onClose={()=>setAdding(false)}/>}
   </main>;
