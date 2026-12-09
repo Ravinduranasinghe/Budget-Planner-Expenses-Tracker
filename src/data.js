@@ -1,4 +1,4 @@
-import {doc,collection,writeBatch,increment,serverTimestamp,getDoc,arrayUnion,setDoc,updateDoc,getDocs,query,limit} from 'firebase/firestore';
+import {doc,collection,writeBatch,increment,serverTimestamp,getDoc,arrayUnion,setDoc,updateDoc,getDocs,getDocsFromServer,query,limit,where} from 'firebase/firestore';
 import {db} from './firebase';
 import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
@@ -52,14 +52,14 @@ function bump(b,hid,x,sign){ // F-189 summary doc, incl. per-sub-category totals
 export function addExpense(hid,user,startDay,e){
   const id=e.id,p=periodFor(e.date,startDay),b=writeBatch(db);
   const x={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',merchant:e.merchant||'',method:e.method};
-  b.set(doc(db,'households',hid,'expenses',id),{...x,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
-  bump(b,hid,x,1);b.commit();return {id,...x};
+  b.set(doc(db,'households',hid,'expenses',id),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
+  bump(b,hid,x,1);b.commit().catch(e=>console.error('addExpense',e));return {id,rev:0,...x};
 }
 // F-171: edit keeps old values in append-only history; summaries move with the entry (also across periods).
 export function editExpense(hid,user,startDay,old,e,reason=''){
   const p=periodFor(e.date,startDay),b=writeBatch(db);
   const nx={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',method:e.method};
-  b.update(doc(db,'households',hid,'expenses',old.id),nx);
+  b.update(doc(db,'households',hid,'expenses',old.id),{...nx,rev:(old.rev||0)+1});
   bump(b,hid,old,-1);bump(b,hid,nx,1);
   const pick=o=>({amount:o.amount,categoryId:o.categoryId,subId:o.subId||null,date:o.date,note:o.note||'',method:o.method});
   b.set(hist(hid),{entity:'expense',entityId:old.id,action:'edit',old:pick(old),new:pick(nx),by:user.uid,at:serverTimestamp(),reason});
@@ -78,14 +78,14 @@ export const savePreset=(hid,p)=>writeBatch(db).set(doc(collection(db,'household
 // F-31/F-171/F-186: soft delete, summary reversed, append-only history with old values.
 export function deleteExpense(hid,user,x,reason=''){
   const b=writeBatch(db);
-  b.update(doc(db,'households',hid,'expenses',x.id),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid});
+  b.update(doc(db,'households',hid,'expenses',x.id),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(x.rev||0)+1});
   bump(b,hid,x,-1);
   b.set(doc(collection(db,'households',hid,'history')),{entity:'expense',entityId:x.id,action:'delete',old:{amount:x.amount,categoryId:x.categoryId,date:x.date,note:x.note||''},by:user.uid,at:serverTimestamp(),reason});
   return b.commit();
 }
 export function restoreExpense(hid,user,x){
   const b=writeBatch(db);
-  b.update(doc(db,'households',hid,'expenses',x.id),{deleted:false,deletedAt:null,deletedBy:null});
+  b.update(doc(db,'households',hid,'expenses',x.id),{deleted:false,deletedAt:null,deletedBy:null,rev:(x.rev||0)+1});
   bump(b,hid,x,1);
   b.set(doc(collection(db,'households',hid,'history')),{entity:'expense',entityId:x.id,action:'restore',by:user.uid,at:serverTimestamp()});
   return b.commit();
@@ -163,3 +163,22 @@ export const markSeen=(hid,uid)=>setDoc(doc(db,'households',hid,'users',uid),{la
 export const touchDevice=(hid,uid,d)=>setDoc(doc(db,'households',hid,'devices',d.id),{uid,name:d.name,lastActive:serverTimestamp()},{merge:true});
 export const revokeDevice=(hid,id)=>setDoc(doc(db,'households',hid,'devices',id),{revoked:true,revokedAt:serverTimestamp()},{merge:true});
 export const hasExpenses=async hid=>!(await getDocs(query(collection(db,'households',hid,'expenses'),limit(1)))).empty;
+// F-130: editable payment-method list on the household. Old entries keep the label they were saved with.
+export function saveMethods(hid,user,methods,detail){
+  const b=writeBatch(db);
+  b.update(hh(hid),{methods});
+  b.set(hist(hid),{entity:'settings',entityId:'methods',action:'edit',detail,by:user.uid,at:serverTimestamp()});
+  return b.commit();
+}
+// I.24: read the ledger and summaries from the server (a cached read could hide the very problem being checked).
+export async function loadLedger(hid,pid){
+  const base=['households',hid],q=n=>getDocsFromServer(query(collection(db,...base,n),where('periodId','==',pid)));
+  const [e,t,s]=await Promise.all([q('expenses'),q('transfers'),getDocsFromServer(collection(db,...base,'periods',pid,'summaries'))]);
+  return {expenses:e.docs.map(x=>x.data()),transfers:t.docs.map(x=>x.data()),summaries:Object.fromEntries(s.docs.map(x=>[x.id,x.data()]))};
+}
+export function applyRebuild(hid,user,pid,rebuilt,diffs){
+  const b=writeBatch(db);
+  for(const x of diffs){const r=rebuilt[x.id]||{used:0,count:0,subs:{}};b.set(sumRef(hid,pid,x.id),{used:r.used,count:r.count,subs:r.subs});}
+  b.set(hist(hid),{entity:'summary',entityId:pid,action:'rebuild',detail:`Rebuilt ${diffs.length} summary document${diffs.length===1?'':'s'} for ${pid} from the ledger`,by:user.uid,at:serverTimestamp()});
+  return b.commit();
+}

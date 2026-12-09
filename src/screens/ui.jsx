@@ -5,3 +5,5 @@ export const Seg=({value,onChange,options})=><div className="seg">{options.map((
 export const fire=p=>Promise.resolve(p).catch(e=>alert('Not saved: '+e.message));
 export const whole=v=>Math.max(0,Math.round(+v||0));
 export const digits=s=>s.replace(/\D/g,'');
+// F-181: a rejected edit means the other phone changed the entry first.
+export const conflictMsg=e=>e?.code==='permission-denied'?'This entry was changed on the other phone, so your change was not saved. Reopen it to see the latest version.':(e?.message||'Not saved');

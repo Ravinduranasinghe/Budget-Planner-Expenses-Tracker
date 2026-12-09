@@ -19,3 +19,35 @@ export function itemised(cat){
   const subs=(cat.subs||[]).filter(s=>!s.archived),sum=subs.reduce((s,x)=>s+(x.planned||0),0);
   return {sum,count:subs.length,remainder:Math.max(0,cat.planned-sum),over:Math.max(0,sum-cat.planned)};
 }
+
+// I.24: rebuild per-category summaries from the ledger and compare with the stored summary documents.
+export function rebuild(expenses,transfers=[]){
+  const out={},row=c=>out[c]||(out[c]={used:0,count:0,subs:{}});
+  for(const x of expenses){if(x.deleted)continue;const r=row(x.categoryId);r.used+=x.amount;r.count+=1;if(x.subId)r.subs[x.subId]=(r.subs[x.subId]||0)+x.amount;}
+  for(const t of transfers){row(t.from).used+=t.amount;row(t.to).used-=t.amount;}
+  return out;
+}
+export function diffSummaries(summaries,rebuilt){
+  const out=[];
+  for(const id of new Set([...Object.keys(summaries),...Object.keys(rebuilt)])){
+    const s=summaries[id]||{},r=rebuilt[id]||{used:0,count:0,subs:{}},ss=s.subs||{};
+    const subs=[...new Set([...Object.keys(ss),...Object.keys(r.subs)])].filter(k=>(ss[k]||0)!==(r.subs[k]||0));
+    if((s.used||0)!==r.used||(s.count||0)!==r.count||subs.length)out.push({id,stored:{used:s.used||0,count:s.count||0},ledger:{used:r.used,count:r.count},subs});
+  }
+  return out;
+}
+// F-173: same date, amount, payment method and merchant/description (ignoring case). Saving anyway stays possible.
+export function findDuplicate(list,e){
+  const n=s=>(s||'').trim().toLowerCase();
+  return list.find(x=>!x.deleted&&!x.opening&&x.id!==e.id&&x.date===e.date&&x.amount===e.amount&&x.method===e.method&&n(x.note||x.merchant)===n(e.note||e.merchant))||null;
+}
+// F-36 (date, category, person, method, amount range; tags and funding source arrive with Phase 2).
+export const filterExpenses=(list,f)=>list.filter(x=>(!f.cat||x.categoryId===f.cat)&&(!f.method||x.method===f.method)&&(!f.by||x.paidBy===f.by)
+  &&(!f.from||x.date>=f.from)&&(!f.to||x.date<=f.to)&&(!f.min||x.amount>=+f.min)&&(!f.max||x.amount<=+f.max));
+export const hasFilter=f=>Object.values(f).some(Boolean);
+// F-32: last-used categories, newest first (entries still waiting for a server time count as newest).
+export function recentCategories(list,n=4){
+  const t=x=>x.createdAt?.toMillis?.()??9e15,seen=[];
+  for(const x of [...list].filter(x=>!x.deleted&&!x.opening).sort((a,b)=>t(b)-t(a)))if(!seen.includes(x.categoryId))seen.push(x.categoryId);
+  return seen.slice(0,n);
+}

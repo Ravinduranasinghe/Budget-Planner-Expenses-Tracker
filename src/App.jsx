@@ -4,9 +4,9 @@ import {collection,doc,onSnapshot,query,orderBy,limit,where} from 'firebase/fire
 import {auth,db,provider} from './firebase';
 import {createHousehold,createInvite,joinHousehold,findHousehold,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,skipSetup} from './data';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
-import {status,monthSummary,totalPlanned,active,itemised} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
+import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
-import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
+import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
   const [user,setUser]=useState(undefined),[hh,setHh]=useState(undefined),[err,setErr]=useState(''),[locked,setLocked]=useState(()=>hasPin());
@@ -34,7 +34,7 @@ const TITLES={home:'Budget',plan:'Plan',inbox:'Alerts',history:'Adjustment histo
 function Home({user,hh,onSignOut}){
   const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]);
   const [H,setH]=useState(hh),[hReady,setHReady]=useState(false),[period,setPeriod]=useState(undefined);
-  const [modal,setModal]=useState(null),[view,setView]=useState('home'),[invite,setInvite]=useState(hh.inviteCode||''),[pending,setPending]=useState(false),[undo,setUndo]=useState(null),[q,setQ]=useState('');
+  const [modal,setModal]=useState(null),[f,setF]=useState(EMPTY),[view,setView]=useState('home'),[invite,setInvite]=useState(hh.inviteCode||''),[pending,setPending]=useState(false),[undo,setUndo]=useState(null),[q,setQ]=useState('');
   const startDay=H.startDay||1,today=todayColombo(),p=useMemo(()=>periodFor(today,startDay),[today,startDay]);
   const dev=useMemo(deviceInfo,[]),started=useRef('');
   useEffect(()=>{
@@ -71,8 +71,10 @@ function Home({user,hh,onSignOut}){
   const alerts=unreadCount(notes);
   const name=id=>allCats.find(c=>c.id===id)?.name||id;
   const subName=(cid,sid)=>allCats.find(c=>c.id===cid)?.subs?.find(s=>s.id===sid)?.name||sid;
-  const shown=exps.filter(x=>!q||`${x.note} ${x.merchant} ${name(x.categoryId)} ${x.method} ${x.amount}`.toLowerCase().includes(q.toLowerCase()));
-  const doUndo=x=>{deleteExpense(hh.id,user,x,'undo');setUndo(null);};
+  const methods=H.methods?.length?H.methods:METHODS,recent=useMemo(()=>recentCategories(exps),[exps]);
+  const shown=filterExpenses(exps,f).filter(x=>!q||`${x.note} ${x.merchant} ${name(x.categoryId)} ${x.method} ${x.amount}`.toLowerCase().includes(q.toLowerCase()));
+  const liveEdit=modal?.t==='edit'?exps.find(e=>e.id===modal.x.id):null,changed=!!liveEdit&&(liveEdit.rev||0)!==(modal.x.rev||0);
+  const doUndo=x=>{deleteExpense(hh.id,user,x,'undo').catch(e=>alert(conflictMsg(e)));setUndo(null);};
   const onSaved=x=>{setUndo(x);setTimeout(()=>setUndo(u=>u?.id===x.id?null:u),10000);};
   const nav=<div className="nav" role="navigation">{[['home','Budget'],['plan','Plan'],['inbox','Alerts'],['history','History'],['settings','More']].map(([v,l])=>
     <button key={v} className={view===v?'sm':'ghost sm'} aria-current={view===v?'page':undefined} onClick={()=>setView(v)}>{l}{v==='inbox'&&alerts>0&&<span className="dot">{alerts}</span>}</button>)}</div>;
@@ -80,7 +82,7 @@ function Home({user,hh,onSignOut}){
 
   if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={INCOME_EXPECTED} pid={p.id}/></main>;
   if(view==='inbox')return <main>{head}<Inbox notes={notes} prefs={me.prefs} onPrefs={pr=>savePrefs(hh.id,user.uid,pr)} onSeen={()=>markSeen(hh.id,user.uid)}/></main>;
-  if(view==='settings')return <main>{head}<Settings hid={hh.id} user={user} H={H} devices={devices} dev={dev} onSignOut={onSignOut}/></main>;
+  if(view==='settings')return <main>{head}<Settings hid={hh.id} user={user} H={H} devices={devices} dev={dev} methods={methods} p={p} catName={name} onSignOut={onSignOut}/></main>;
   if(view==='history')return <main>{head}
     {log.map(l=><div key={l.id} className="card"><div className="row"><b>{l.entity} · {l.action}</b><span className="mu">{l.at?.toDate?.().toLocaleString('en-GB')||'…'}</span></div>
       <div className="mu">By {users[l.by]||'?'}{l.reason?` · ${l.reason}`:''}</div>
@@ -113,12 +115,13 @@ function Home({user,hh,onSignOut}){
     </div>;})}
     <div className="row"><h2>Expenses this period</h2></div>
     <input placeholder="Search note, category, method, amount" value={q} onChange={e=>setQ(e.target.value)}/>
+    <Filters f={f} setF={setF} cats={allCats} methods={methods} users={users} shown={shown.length} total={exps.length}/>
     {shown.map(x=><div key={x.id} className="card" style={{opacity:x.deleted?.5:1}}>
       <div className="row"><b>{fmt(x.amount)}{x.opening&&<> <span className="badge">opening</span></>}</b><span className="mu">{x.date}{x.pending?' · Saved on this device':''}</span></div>
       <div className="mu">{name(x.categoryId)}{x.subId?` › ${subName(x.categoryId,x.subId)}`:''} · {x.method} · {x.paidByName||'—'}{x.note?` · ${x.note}`:''}</div>
-      {x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x)}>Restore</button>
+      {x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x).catch(e=>alert(conflictMsg(e)))}>Restore</button>
         :<span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>setModal({t:'edit',x})}>Edit</button>
-          <button className="ghost sm" onClick={()=>confirm('Delete this expense? You can restore it for 30 days.')&&deleteExpense(hh.id,user,x)}>Delete</button></span>}
+          <button className="ghost sm" onClick={()=>confirm('Delete this expense? You can restore it for 30 days.')&&deleteExpense(hh.id,user,x).catch(e=>alert(conflictMsg(e)))}>Delete</button></span>}
     </div>)}
     <div className="card"><h2>Invite your wife</h2>
       {invite?<><p style={{wordBreak:'break-all'}}><b>{invite}</b></p>
@@ -128,7 +131,7 @@ function Home({user,hh,onSignOut}){
       :<button className="ghost" onClick={async()=>setInvite(await createInvite(hh.id,user))}>Create lifetime invite code</button>}</div>
     {undo&&<div className="card" style={{position:'fixed',left:12,right:12,bottom:80,maxWidth:616,margin:'auto'}}><div className="row"><span>Saved {fmt(undo.amount)}</span><button className="sm" onClick={()=>doUndo(undo)}>Undo</button></div></div>}
     <button className="fab" onClick={()=>setModal({t:'add'})}>+ Add</button>
-    {(modal?.t==='add'||modal?.t==='edit')&&<Add cats={cats} presets={presets} hh={hh} user={user} today={today} startDay={startDay} edit={modal.x} onSaved={onSaved} onClose={()=>setModal(null)}/>}
+    {(modal?.t==='add'||modal?.t==='edit')&&<Add cats={cats} presets={presets} methods={methods} recent={recent} expenses={exps} changed={changed} hh={hh} user={user} today={today} startDay={startDay} edit={modal.x} onSaved={onSaved} onClose={()=>setModal(null)}/>}
     {modal?.t==='move'&&<Move cats={cats} hh={hh} user={user} pid={p.id} onClose={()=>setModal(null)}/>}
     {modal?.t==='open'&&<Opening hid={hh.id} user={user} cats={cats} p={p} today={today} onClose={()=>setModal(null)}/>}
   </main>;
@@ -144,24 +147,4 @@ function Move({cats,hh,user,pid,onClose}){
     <input inputMode="numeric" placeholder="Amount" value={amt} onChange={e=>setAmt(e.target.value.replace(/\D/g,''))}/>
     <input placeholder="Reason (required)" value={why} onChange={e=>setWhy(e.target.value)}/>
     <button disabled={!ok} onClick={go}>Move</button><p className="mu">{err}</p></div></div>;
-}
-
-function Add({cats,presets,hh,user,today,startDay,edit,onSaved,onClose}){
-  const [amt,setAmt]=useState(edit?String(edit.amount):''),[cat,setCat]=useState(edit?.categoryId||''),[sub,setSub]=useState(edit?.subId||''),[date,setDate]=useState(edit?.date||today),[note,setNote]=useState(edit?.note||''),[method,setMethod]=useState(edit?.method||'Cash');
-  const c=cats.find(x=>x.id===cat),ok=+amt>0&&cat;
-  const save=()=>{const e={amount:Math.round(+amt),categoryId:cat,subId:sub,date,note,method};
-    if(edit)editExpense(hh.id,user,startDay,edit,e,'edited');
-    else onSaved(addExpense(hh.id,user,startDay,{...e,id:crypto.randomUUID()}));
-    onClose();};
-  const usePreset=x=>{setAmt(String(x.amount));setCat(x.categoryId);setSub(x.subId||'');setMethod(x.method);setNote(x.name);};
-  return <div className="sheet" onClick={onClose}><div onClick={e=>e.stopPropagation()}>
-    {!edit&&presets.length>0&&<div className="chips">{presets.map(x=><button key={x.id} onClick={()=>usePreset(x)}>★ {x.name} {fmt(x.amount)}</button>)}</div>}
-    <input className="amt" inputMode="numeric" autoFocus placeholder="0" value={amt} onChange={e=>setAmt(e.target.value.replace(/\D/g,''))}/>
-    <div className="chips">{cats.map(x=><button key={x.id} className={cat===x.id?'on':''} onClick={()=>{setCat(x.id);setSub('');}}>{x.name}</button>)}</div>
-    {c?.subs?.some(s=>!s.archived)&&<div className="chips">{c.subs.filter(s=>!s.archived).map(s=><button key={s.id} className={sub===s.id?'on':''} onClick={()=>setSub(s.id)}>{s.name}</button>)}</div>}
-    <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
-    <input placeholder="Merchant or note" value={note} onChange={e=>setNote(e.target.value)}/>
-    <select value={method} onChange={e=>setMethod(e.target.value)}>{[...METHODS,...(edit&&!METHODS.includes(edit.method)?[edit.method]:[])].map(m=><option key={m}>{m}</option>)}</select>
-    <button disabled={!ok} onClick={save}>{edit?'Save changes':'Save'}</button>
-    {!edit&&<button className="ghost" disabled={!ok} onClick={()=>{const n=prompt('Preset name (e.g. Bus fare)');if(n)savePreset(hh.id,{name:n,amount:Math.round(+amt),categoryId:cat,subId:sub||null,method});}}>Save as preset</button>}</div></div>;
 }

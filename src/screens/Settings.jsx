@@ -1,12 +1,14 @@
 import React,{useEffect,useState} from 'react';
-import {setStartDay,hasExpenses,revokeDevice} from '../data';
+import {setStartDay,hasExpenses,revokeDevice,saveMethods,loadLedger,applyRebuild} from '../data';
+import {rebuild,diffSummaries} from '../lib/calc';
+import {fmt} from '../lib/money';
 import {getTheme,setTheme} from '../lib/theme';
 import {hasPin,setPin,clearPin,validPin,checkPin} from '../lib/pin';
 import {Seg,fire,digits} from './ui';
 const ago=t=>{const m=t?.toDate?Math.round((Date.now()-t.toDate())/60000):null;return m==null?'just now':m<2?'just now':m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} d ago`;};
 
-export default function Settings({hid,user,H,devices,dev,onSignOut}){
-  const [theme,setT]=useState(getTheme),[locked,setLocked]=useState(hasPin()),[locks,setLocks]=useState(null),[free,setFree]=useState(null);
+export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSignOut}){
+  const [newM,setNewM]=useState(''),[chk,setChk]=useState(null),[theme,setT]=useState(getTheme),[locked,setLocked]=useState(hasPin()),[locks,setLocks]=useState(null),[free,setFree]=useState(null);
   useEffect(()=>{hasExpenses(hid).then(x=>setFree(!x)).catch(()=>setFree(false));},[hid]);
   const live=devices.filter(d=>!d.revoked).sort((a,b)=>(b.lastActive?.toMillis?.()||0)-(a.lastActive?.toMillis?.()||0));
   return <>
@@ -16,6 +18,17 @@ export default function Settings({hid,user,H,devices,dev,onSignOut}){
       <p className="mu">Periods run from day {H.startDay||1} to the day before the next one, in Sri Lanka time (UTC+5:30). Example: salary on the 25th gives the 25th to the 24th.</p>
       <select aria-label="Period start day" disabled={!free} value={H.startDay||1} onChange={e=>fire(setStartDay(hid,user,+e.target.value))}>{Array.from({length:28},(_,i)=><option key={i+1} value={i+1}>Starts on day {i+1}</option>)}</select>
       {free===false&&<p className="mu">Locked because entries already exist. Changing it mid-use would split or overlap periods; it will be possible with month close (Phase 4).</p>}</div>
+    <div className="card"><h2>Payment methods</h2><p className="mu">Used on every expense and in filters. Removing one keeps it on old entries.</p>
+      {methods.map(m=><div key={m} className="row" style={{marginTop:8}}><span>{m}</span>
+        <button className="ghost sm" disabled={methods.length<2} onClick={()=>confirm(`Remove "${m}" from the list?`)&&fire(saveMethods(hid,user,methods.filter(x=>x!==m),`Removed payment method "${m}"`))}>Remove</button></div>)}
+      <div className="row" style={{marginTop:8}}><input placeholder="New method (e.g. Wallet)" value={newM} onChange={e=>setNewM(e.target.value)}/>
+        <button className="sm" disabled={!newM.trim()||methods.some(x=>x.toLowerCase()===newM.trim().toLowerCase())} onClick={()=>{fire(saveMethods(hid,user,[...methods,newM.trim()],`Added payment method "${newM.trim()}"`));setNewM('');}}>Add</button></div></div>
+    <div className="card"><h2>Data check</h2><p className="mu">Rebuilds {p.label} totals from the individual entries and compares them with the stored totals. Needs a connection.</p>
+      <button className="ghost" disabled={chk?.busy} onClick={async()=>{setChk({busy:true});try{const L=await loadLedger(hid,p.id),rb=rebuild(L.expenses,L.transfers);setChk({rb,diffs:diffSummaries(L.summaries,rb),n:L.expenses.filter(x=>!x.deleted).length});}catch(e){setChk({err:e.message});}}}>{chk?.busy?'Checking…':'Run check'}</button>
+      {chk?.err&&<p className="mu">Could not check: {chk.err}</p>}
+      {chk?.diffs&&(chk.diffs.length===0?<p style={{color:'var(--ok)'}}>No differences. {chk.n} entries checked.</p>
+        :<><div className="warnbox overbox">{chk.diffs.length} categor{chk.diffs.length===1?'y differs':'ies differ'}:{chk.diffs.map(d=><div key={d.id}>{catName(d.id)}: stored {fmt(d.stored.used)} ({d.stored.count}) · ledger {fmt(d.ledger.used)} ({d.ledger.count}){d.subs.length?' · sub-categories differ':''}</div>)}</div>
+          <button onClick={()=>{fire(applyRebuild(hid,user,p.id,chk.rb,chk.diffs));setChk(null);}}>Fix totals from the entries</button></>)}</div>
     <div className="card"><h2>App lock</h2><p className="mu">A PIN asks for itself when you open the app or come back after a minute away. It is stored only on this phone.</p>
       {!locked&&<button onClick={()=>setLocks('set')}>Set a PIN</button>}
       {locked&&<div style={{display:'flex',gap:6}}><button className="ghost" onClick={()=>setLocks('change')}>Change PIN</button><button className="ghost" onClick={()=>setLocks('remove')}>Remove PIN</button></div>}
