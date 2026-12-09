@@ -40,6 +40,8 @@ service cloud.firestore {
       // expenses are never hard-deleted (F-171)
       match /expenses/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
       match /categories/{id} { allow read, write: if isMember(hid); }
+      match /transfers/{id} { allow read, create: if isMember(hid); allow update, delete: if false; }
+      match /presets/{id} { allow read, write: if isMember(hid); }
       match /users/{id} { allow read, write: if isMember(hid); }
       match /periods/{p}/summaries/{c} { allow read, write: if isMember(hid); }
     }
