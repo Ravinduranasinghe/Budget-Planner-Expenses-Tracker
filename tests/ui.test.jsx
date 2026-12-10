@@ -3,6 +3,7 @@ import React from 'react';
 import {describe,it,expect,vi} from 'vitest';
 import {renderToStaticMarkup as html} from 'react-dom/server';
 vi.mock('../src/data',()=>({addCategory:vi.fn(),updateCategory:vi.fn(),swapCategories:vi.fn(),saveSubs:vi.fn(),recordOpening:vi.fn(),skipSetup:vi.fn(),setStartDay:vi.fn(),hasExpenses:vi.fn(()=>Promise.resolve(false)),revokeDevice:vi.fn(),saveMethods:vi.fn(),loadLedger:vi.fn(),applyRebuild:vi.fn(),addExpense:vi.fn(),editExpense:vi.fn(),savePreset:vi.fn()}));
+vi.mock('../src/data8',()=>({mergeCategories:vi.fn(),moveSubcategory:vi.fn()}));
 import {SEED} from '../src/lib/seed.js';
 import Add from '../src/screens/Add.jsx';import Filters,{EMPTY} from '../src/screens/Filters.jsx';import Plan from '../src/screens/Plan.jsx';import Inbox from '../src/screens/Inbox.jsx';import Opening from '../src/screens/Opening.jsx';import Settings from '../src/screens/Settings.jsx';import Lock from '../src/screens/Lock.jsx';
 const cats=SEED.map((c,i)=>({...c,order:i,archived:false})),user={uid:'u1',email:'a@b.c'};

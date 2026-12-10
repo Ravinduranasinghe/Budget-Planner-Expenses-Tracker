@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
 import {addCategory,updateCategory,swapCategories,saveSubs} from '../data';
+import {mergeCategories,moveSubcategory} from '../data8';
 import {fmt} from '../lib/money';import {itemised,totalPlanned} from '../lib/calc';
 import {Sheet,Seg,fire,whole,digits} from './ui';
 const TYPES=[['spending','Spending'],['fixed','Fixed'],['debt','Debt'],['fund','Fund']];
@@ -21,13 +22,15 @@ export default function Plan({hid,user,cats,allCats,income,pid}){
       {(c.subs||[]).filter(s=>!s.archived).map(s=><div key={s.id} className="sub"><div className="row"><span>{s.name}{s.buffer&&<> <span className="badge">buffer</span></>}</span><b>{fmt(s.planned||0)}</b></div>
         <div className="mu">{s.dueDay?`Due day ${s.dueDay}`:''}{s.dueDay&&s.note?' · ':''}{s.note||''}</div>
         <span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>setSheet({t:'sub',c,s})}>Edit</button>
+          {['spending','fixed'].includes(c.type||'spending')&&<button className="ghost sm" onClick={()=>setSheet({t:'move',c,s})}>Move</button>}
           <button className="ghost sm" onClick={()=>{if(!confirm(`Archive "${s.name}"? Past entries keep it.`))return;fire(saveSubs(hid,user,c,c.subs.map(x=>x.id===s.id?{...x,archived:true}:x),`archived "${s.name}"`,'Archived',pid));}}>Archive</button></span></div>)}
       <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}}>
         <button className="ghost sm" onClick={()=>setSheet({t:'sub',c})}>+ Sub-category</button>
         <button className="ghost sm" onClick={()=>setSheet({t:'cat',c})}>Rename / amount</button>
         <button className="ghost sm" disabled={i===0} aria-label={`Move ${c.name} up`} onClick={()=>fire(swapCategories(hid,user,c,cats[i-1]))}>↑</button>
         <button className="ghost sm" disabled={i===cats.length-1} aria-label={`Move ${c.name} down`} onClick={()=>fire(swapCategories(hid,user,c,cats[i+1]))}>↓</button>
-        <button className="ghost sm" onClick={()=>setSheet({t:'archive',c})}>Archive</button></div>
+        <button className="ghost sm" onClick={()=>setSheet({t:'archive',c})}>Archive</button>
+        {['spending','fixed'].includes(c.type||'spending')&&<button className="ghost sm" onClick={()=>setSheet({t:'merge',c})}>Merge…</button>}</div>
     </div>;})}
     <button onClick={()=>setSheet({t:'cat'})}>+ Add category</button>
     {archived.length>0&&<div className="card"><h2>Archived</h2>{archived.map(c=><div key={c.id} className="row" style={{marginTop:8}}><span>{c.name} <span className="mu">{fmt(c.planned)}</span></span>
@@ -36,6 +39,8 @@ export default function Plan({hid,user,cats,allCats,income,pid}){
     {sheet?.t==='sub'&&<SubForm c={sheet.c} s={sheet.s} onClose={()=>setSheet(null)} onSave={(v,why)=>{const subs=sheet.s?sheet.c.subs.map(x=>x.id===sheet.s.id?{...x,...v}:x):[...(sheet.c.subs||[]),{id:`s-${crypto.randomUUID().slice(0,8)}`,...v}];
       fire(saveSubs(hid,user,sheet.c,subs,sheet.s?`edited "${v.name}" (${fmt(v.planned)})`:`added "${v.name}" (${fmt(v.planned)})`,why,pid));setSheet(null);}}/>}
     {sheet?.t==='archive'&&<ArchiveForm c={sheet.c} used={0} onClose={()=>setSheet(null)} onSave={why=>{fire(updateCategory(hid,user,sheet.c,{archived:true},why,pid));setSheet(null);}}/>}
+    {sheet?.t==='merge'&&<MergeForm c={sheet.c} cats={cats} onClose={()=>setSheet(null)} onSave={(target,why)=>{fire(mergeCategories(hid,user,sheet.c,target,{reason:why}));setSheet(null);}}/>}
+    {sheet?.t==='move'&&<MoveSubForm c={sheet.c} s={sheet.s} cats={cats} onClose={()=>setSheet(null)} onSave={(target,why)=>{fire(moveSubcategory(hid,user,sheet.c,target,sheet.s,{reason:why}));setSheet(null);}}/>}
   </>;
 }
 
@@ -68,4 +73,28 @@ function ArchiveForm({c,onSave,onClose}){
     <p className="mu">{fmt(c.planned)} leaves the plan, so Unallocated rises by that amount. Past entries and history are kept and you can restore it.</p>
     <input placeholder="Reason (required)" value={why} onChange={e=>setWhy(e.target.value)}/>
     <button disabled={!why.trim()} onClick={()=>onSave(why.trim())}>Archive</button></Sheet>;
+}
+export function MergeForm({c,cats,onSave,onClose}){
+  const options=cats.filter(x=>x.id!==c.id&&!x.archived&&(x.type||'spending')===(c.type||'spending')&&['spending','fixed'].includes(x.type||'spending'));
+  const [to,setTo]=useState(options[0]?.id||''),[why,setWhy]=useState('');
+  const target=options.find(x=>x.id===to);
+  return <Sheet title={`Merge ${c.name}`} onClose={onClose}>
+    <p className="mu">Past entries move into the category you choose. {c.name} is archived, not deleted, so history still resolves. The planned amounts are added together.</p>
+    {options.length===0?<p className="mu">There is no other {c.type||'spending'} category to merge into.</p>:<>
+      <label className="row"><span>Move entries into</span><select value={to} onChange={e=>setTo(e.target.value)}>{options.map(x=><option key={x.id} value={x.id}>{x.name} · {fmt(x.planned)}</option>)}</select></label>
+      <input placeholder="Reason (required)" value={why} onChange={e=>setWhy(e.target.value)}/>
+      <button disabled={!target||!why.trim()} onClick={()=>onSave(target,why.trim())}>Merge {c.name} into {target?.name||'…'}</button></>}
+  </Sheet>;
+}
+export function MoveSubForm({c,s,cats,onSave,onClose}){
+  const options=cats.filter(x=>x.id!==c.id&&!x.archived&&(x.type||'spending')===(c.type||'spending')&&['spending','fixed'].includes(x.type||'spending'));
+  const [to,setTo]=useState(options[0]?.id||''),[why,setWhy]=useState('');
+  const target=options.find(x=>x.id===to);
+  return <Sheet title={`Move ${s.name}`} onClose={onClose}>
+    <p className="mu">The sub-category and its past entries move to the new parent. The parent budgets do not change; only the itemised breakdown moves.</p>
+    {options.length===0?<p className="mu">There is no other {c.type||'spending'} category to move it to.</p>:<>
+      <label className="row"><span>New parent</span><select value={to} onChange={e=>setTo(e.target.value)}>{options.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+      <input placeholder="Reason (required)" value={why} onChange={e=>setWhy(e.target.value)}/>
+      <button disabled={!target||!why.trim()} onClick={()=>onSave(target,why.trim())}>Move to {target?.name||'…'}</button></>}
+  </Sheet>;
 }
