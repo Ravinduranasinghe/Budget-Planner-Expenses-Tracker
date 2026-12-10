@@ -17,7 +17,7 @@ export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSig
     <div className="card"><h2>Budget period</h2>
       <p className="mu">Periods run from day {H.startDay||1} to the day before the next one, in Sri Lanka time (UTC+5:30). Example: salary on the 25th gives the 25th to the 24th.</p>
       <select aria-label="Period start day" disabled={!free} value={H.startDay||1} onChange={e=>fire(setStartDay(hid,user,+e.target.value))}>{Array.from({length:28},(_,i)=><option key={i+1} value={i+1}>Starts on day {i+1}</option>)}</select>
-      {free===false&&<p className="mu">Locked because entries already exist. Changing it mid-use would split or overlap periods; it will be possible with month close (Phase 4).</p>}</div>
+      {free===false&&<p className="mu">Locked because entries already exist. Close the latest period under More › Month close; the change is offered there once the next period can start without overlapping.</p>}</div>
     <div className="card"><h2>Payment methods</h2><p className="mu">Used on every expense and in filters. Removing one keeps it on old entries.</p>
       {methods.map(m=><div key={m} className="row" style={{marginTop:8}}><span>{m}</span>
         <button className="ghost sm" disabled={methods.length<2} onClick={()=>confirm(`Remove "${m}" from the list?`)&&fire(saveMethods(hid,user,methods.filter(x=>x!==m),`Removed payment method "${m}"`))}>Remove</button></div>)}

@@ -7,6 +7,7 @@ import {contributionRows,pendingTotal} from '../lib/funds';
 import {leaseDue} from '../lib/bike';
 import {loadReportData} from '../data4';
 import {monthlyComparison,spendingSeries,yearReport,netWorth,freeCash,cashFlowForecast,shiftPeriodId,periodLabel} from '../phase4/reports';
+import {compareClose,periodStatus,statusText} from '../phase4/periods';
 
 const signed=n=>`${n>0?'+':n<0?'-':''}${fmt(Math.abs(n))}`;
 const pctText=p=>p===null?'n/a':`${p>0?'+':''}${p}%`;
@@ -48,6 +49,8 @@ export function ReportView({startDay=1,today,period,cats=[],allCats=[],funds={},
   const rows=useMemo(()=>occurrences(bills,billMonths,today,addDays(today,59).slice(0,7)),[bills,billMonths,today]);
   const cf=useMemo(()=>freeCash({accounts,funds,debts,pawns,rows,period:p,pendingContrib}),[accounts,funds,debts,pawns,rows,p,pendingContrib]);
   const forecast=useMemo(()=>cashFlowForecast({openingFreeCash:cf.free,today,days:60,period:p,sources,receipts:data?.receipts||[],bills,billMonths,debts,pawns,rows}),[cf.free,today,p,sources,data,bills,billMonths,debts,pawns,rows]);
+  const activePeriod=periods.find(x=>x.id===currentId);
+  const closeDrift=activePeriod?.close?compareClose(activePeriod.close,{plan:activePeriod.plan,sums:sumsByPeriod[currentId]||{}}):null;
   const maxTrend=Math.max(1,...trend.map(x=>x.total));
   const spendingRows=Object.entries(yr.spending).map(([id,amount])=>({id,amount})).filter(x=>x.amount!==0).sort((a,b)=>b.amount-a.amount);
   const negativeDays=forecast.days.filter(d=>d.negative);
@@ -56,6 +59,10 @@ export function ReportView({startDay=1,today,period,cats=[],allCats=[],funds={},
     <div className="card">
       <div className="row"><h2>Monthly comparison</h2><button className="ghost sm" onClick={onReload}>Refresh</button></div>
       <p className="mu">{periodLabel(currentId)} against {cmp.previousId?periodLabel(cmp.previousId):'no previous period'}, the 3-period average and {cmp.lastYearId?periodLabel(cmp.lastYearId):'no same period last year'}.</p>
+      {activePeriod&&<p className="mu">Period status: {statusText(activePeriod)}{periodStatus(activePeriod)!=='open'&&activePeriod.closedAt?` · closed ${activePeriod.closedAt.toDate?activePeriod.closedAt.toDate().toISOString().slice(0,10):''}`:''}.</p>}
+      {closeDrift?.changed&&<div className="warnbox overbox" role="status">
+        <b>{periodStatus(activePeriod)==='restated'?'Restated since close.':'Changed after close.'}</b> Spending or the plan changed after this period was closed, so these reports recalculate from the entries. Every correction is in the adjustment history.
+      </div>}
       <div className="row"><b>All categories</b><b>{fmt(cmp.totals.current)}</b></div>
       <p className="mu">Previous {amountText(cmp.totals.previous.amount)} · {changeText(cmp.totals.previous)}</p>
       <p className="mu">3-period average {amountText(cmp.totals.rolling3.amount)} · {changeText(cmp.totals.rolling3)}</p>
