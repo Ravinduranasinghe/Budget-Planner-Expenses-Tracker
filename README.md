@@ -19,12 +19,13 @@ Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code),
 | 2026-12-10 | 3b | F-116 (unpaid interest and redemption amount today, shop quote overrides), F-119 (pay and redeem in one step; voiding that payment reopens the loan), part payments lower pawn interest from their date | 148 tests pass. No rule changes. Pawn payments made before this update are not counted in the interest estimate. |
 | 2026-12-10 | 3c | F-118 (per-pawn renewal reserve: monthly set-aside, counted in Debt repayment; renewal and redeem use it first; included in allocated money on Accounts; renewal can be linked to an account) | 150 tests pass. No rule changes. Part payments (not redemption) do not draw on the reserve. A set-aside can only be undone from the current period's expense list. |
 | 2026-12-10 | 3d | F-74 (bike buy-or-lease check), F-75 (Bike Collecting/Ready/Purchased/Leased; Housing Collecting/Building/Completed), F-122 (lease created with the advance draw; instalments split and counted in the Bike line; reminder 7 days before) | 153 tests pass. No rule changes. Lease needs an advance above zero; lease details cannot be edited (reverse the advance draw and create it again). |
+| 2026-12-10 | 3e | F-35 (monthly bills with reminders; part, settled-at-a-different-amount and skipped months; missed bills flagged), F-43 (due-date reminders) | 155 tests pass. **New rules (`bills`, `billMonths`): deploy app first, then `firestore:rules`.** Bills remind only, nothing is auto-created. Missed bills are looked back 12 months. Rules tests not written. |
 
 **Still open for sign-off (1a and 1b):** the two-phone acceptance run (section 13.1) and `npm run test:rules` on a machine with Java. Filters cover the loaded period only (quota-safe); tag and funding-source filters come with Phase 2. Duplicate warning checks the loaded period too.
 
 **Run first on your machine:** `npm run test:rules` (needs Java). It has never run; it is the release-blocking I.4/I.22 check.
 
-**Left in Phase 3:** F-35, F-43 recurring bills and reminders (next); F-190 financial calendar; F-205 document vault; F-206 pawn valuation. Rules tests for `debts` and `debtPayments` are not written yet.
+**Left in Phase 3:**  F-190 financial calendar (next); F-205 document vault; F-206 pawn valuation. Rules tests for `debts` and `debtPayments` are not written yet.
 
 ## Decisions and known gaps (read before building on this)
 - **Invite code is lifetime**, which conflicts with F-02/F-160 (7-day expiry, editable). Left as is because it was a deliberate earlier choice; the rules still enforce single use and revocation. Say if you want the 7-day default back.

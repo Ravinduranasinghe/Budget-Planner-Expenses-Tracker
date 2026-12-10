@@ -7,7 +7,7 @@ import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from '.
 import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
-import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays} from './lib/dates';import {undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';
+import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';
 import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
@@ -31,12 +31,13 @@ function Setup({user,onDone}){
     <p className="mu">{err}</p></main>;
 }
 
-const TITLES={home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds',accounts:'Accounts',split:'Split a purchase'};
-const TAB={debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more'};
+const TITLES={bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds',accounts:'Accounts',split:'Split a purchase'};
+const TAB={bills:'more',debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more'};
 
 function Home({user,hh,onSignOut,onSwitched}){
   const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]),[sources,setSources]=useState([]),[receipts,setReceipts]=useState([]),[tpl,setTpl]=useState([]),[pawns,setPawns]=useState([]),[list,setList]=useState(null),[listItems,setListItems]=useState([]),[households,setHouseholds]=useState([]);
   const [debts,setDebts]=useState([]),[debtPays,setDebtPays]=useState([]),[funds,setFunds]=useState({}),[contribs,setContribs]=useState([]),[ledgers,setLedgers]=useState({}),[accounts,setAccounts]=useState([]),[recs,setRecs]=useState([]);
+  const [bills,setBills]=useState([]),[billMonths,setBillMonths]=useState({});
   const [H,setH]=useState(hh),[hReady,setHReady]=useState(false),[period,setPeriod]=useState(undefined);
   const [modal,setModal]=useState(null),[f,setF]=useState(EMPTY),[view,setView]=useState('home'),[invite,setInvite]=useState(hh.inviteCode||''),[pending,setPending]=useState(false),[undo,setUndo]=useState(null),[q,setQ]=useState('');
   const startDay=H.startDay||1,today=todayColombo(),p=useMemo(()=>periodFor(today,startDay),[today,startDay]);
@@ -58,6 +59,8 @@ function Home({user,hh,onSignOut,onSwitched}){
       onSnapshot(collection(db,...base,'templateItems'),s=>setTpl(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'pawns'),s=>setPawns(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'debts'),s=>setDebts(s.docs.map(d=>({id:d.id,...d.data()})))),
+      onSnapshot(collection(db,...base,'bills'),s=>setBills(s.docs.map(d=>({id:d.id,...d.data()})))),
+      onSnapshot(query(collection(db,...base,'billMonths'),where('month','>=',oldestMonth(todayColombo()))),s=>setBillMonths(Object.fromEntries(s.docs.map(d=>[d.id,d.data()])))),
       onSnapshot(collection(db,...base,'funds'),s=>setFunds(Object.fromEntries(s.docs.map(d=>[d.id,d.data()])))),
       onSnapshot(query(collection(db,...base,'contributions'),where('periodId','==',p.id)),s=>setContribs(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'accounts'),s=>setAccounts(s.docs.map(d=>({id:d.id,...d.data()})))),
@@ -92,7 +95,8 @@ function Home({user,hh,onSignOut,onSwitched}){
   const backupStale=isOlderThan(H.lastVerifiedBackup,24)||!!H.lastBackupError;
   useEffect(()=>{if(view==='backup')findHouseholds(user.uid).then(setHouseholds).catch(()=>{});},[view]);
   const me=usersRaw[user.uid]||{};
-  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late}),[cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc]);
+  const billRows=useMemo(()=>occurrences(bills,billMonths,today),[bills,billMonths,today]),billDue=useMemo(()=>needsAction(billRows),[billRows]);
+  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue}),[billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc]);
   const alerts=unreadCount(notes);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);
@@ -108,8 +112,9 @@ function Home({user,hh,onSignOut,onSwitched}){
   const head=<><h1>{view==='home'?p.label:TITLES[view]}</h1>{nav}{TAB[view]&&<button className="ghost sm" onClick={()=>setView('more')}>‹ More</button>}</>;
 
   const expMap=Object.fromEntries(exps.map(e=>[e.id,e]));
-  if(view==='more')return <main>{head}<More onGo={setView} badge={{backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0}}/></main>;
+  if(view==='more')return <main>{head}<More onGo={setView} badge={{bills:billDue.length,backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0}}/></main>;
   if(view==='debts')return <main>{head}<Debts hid={hh.id} user={user} startDay={startDay} today={today} debts={debts} pawns={pawns} payments={debtPays} methods={methods} accounts={accounts.filter(a=>!a.archived)}/></main>;
+  if(view==='bills')return <main>{head}<Bills hid={hh.id} user={user} startDay={startDay} today={today} bills={bills} rows={billRows} cats={cats} accounts={accounts.filter(a=>!a.archived)} methods={methods}/></main>;
   if(view==='funds')return <main>{head}<Funds hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} funds={funds} contribs={contribs} ledgers={ledgers} accounts={accounts} methods={methods} debts={debts}/></main>;
   if(view==='accounts')return <main>{head}<Accounts hid={hh.id} user={user} today={today} H={H} accounts={accounts} funds={{...funds,pawnReserves:{balance:pawns.reduce((s,w)=>s+(w.reserve||0),0)}}} recs={recs}/></main>;
   if(view==='split')return <main>{head}<Split hid={hh.id} user={user} startDay={startDay} today={today} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} onDone={()=>setView('home')}/></main>;
@@ -135,6 +140,7 @@ function Home({user,hh,onSignOut,onSwitched}){
     <p className="mu">{p.start} → {p.end} · {left} days left · {pending?'Saved on this device, syncing…':'Synced'}</p>
     {soon.map(x=><div key={x.p.id} className={`warnbox ${x.state==='overdue'?'overbox':''}`} role="alert"><b>{x.state==='overdue'?`Pawn loan OVERDUE by ${-x.days} day${x.days===-1?'':'s'}`:x.days===0?'Pawn renewal is TODAY':`Pawn renewal in ${x.days} day${x.days===1?'':'s'}`}</b>: {x.p.item||x.p.ticket} at {x.p.shop||'pawn shop'}, {x.p.renewalDate}. <button className="ghost sm" onClick={()=>setView('pawn')}>Open</button></div>)}
     {debts.filter(d=>isLiveLease(d)&&nextDue(d)&&diffDays(nextDue(d),today)<=7).map(d=><div key={d.id} className={`warnbox ${nextDue(d)<today?'overbox':''}`} role="alert">Lease instalment {fmt(d.instalment)} {nextDue(d)<today?'was':'is'} due {nextDue(d)}. <button className="ghost sm" onClick={()=>setView('debts')}>Open</button></div>)}
+    {billDue.length>0&&<div className={`warnbox ${billDue.some(r=>r.state==='missed')?'overbox':''}`} role="alert">Bills to pay: {billDue.map(r=>`${r.bill.name} (${r.state==='missed'?'missed ':''}${r.due})`).join(', ')}. <button className="ghost sm" onClick={()=>setView('bills')}>Open</button></div>}
     {pendC>0&&<div className="warnbox">Pending contributions: {fmt(pendC)} ({contribRows.filter(r=>r.status==='pending').map(r=>r.name).join(', ')}). <button className="ghost sm" onClick={()=>setView('funds')}>Open funds</button></div>}
     {backupStale&&<div className="warnbox">{H.lastBackupError?'The last backup failed.':H.lastVerifiedBackup?'The last verified backup is older than 24 hours.':'No verified backup yet.'} <button className="ghost sm" onClick={()=>setView('backup')}>Back up now</button></div>}
     {inc.late.length>0&&<div className="warnbox">Income not received yet: {inc.late.map(r=>`${r.s.name} (due ${r.due})`).join(', ')}. <button className="ghost sm" onClick={()=>setView('income')}>Open</button></div>}
@@ -161,7 +167,8 @@ function Home({user,hh,onSignOut,onSwitched}){
     {shown.map(x=><div key={x.id} className="card" style={{opacity:x.deleted?.5:1}}>
       <div className="row"><b>{fmt(x.amount)}{x.opening&&<> <span className="badge">opening</span></>}{x.fundId&&<> <span className="badge">from {name(x.fundId)}{x.tag?` · ${x.tag}`:''}</span></>}{x.contribution&&<> <span className="badge">contribution</span></>}{x.refunded>0&&<> <span className="badge">refunded {fmt(x.refunded)}</span></>}{x.splitGroup&&<> <span className="badge">split</span></>}</b><span className="mu">{x.date}{x.pending?' · Saved on this device':''}</span></div>
       <div className="mu">{name(x.categoryId)}{x.subId?` › ${subName(x.categoryId,x.subId)}`:''} · {x.method} · {x.paidByName||'—'}{x.note?` · ${x.note}`:''}</div>
-      {x.reserve?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this set-aside?')&&undoSetAside(hh.id,user,x).catch(e=>alert(e.message))}>Undo set-aside</button>)
+      {x.billKey?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this bill payment?')&&undoBillPayment(hh.id,user,x).catch(e=>alert(e.message))}>Undo bill payment</button>)
+      :x.reserve?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this set-aside?')&&undoSetAside(hh.id,user,x).catch(e=>alert(e.message))}>Undo set-aside</button>)
       :isFundLinked(x)?(x.fundId&&!x.deleted?<span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.)');const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>alert(e.message));}}>Refund</button><button className="ghost sm" onClick={()=>{const r=prompt('Why reverse this draw? The money goes back to the fund.');if(r)reverseDraw(hh.id,user,x,r).catch(e=>alert(e.message));}}>Reverse draw</button></span>:x.contribution&&!x.deleted?<button className="ghost sm" onClick={()=>setView('funds')}>Undo in Funds</button>:x.debtPayment&&!x.deleted?<button className="ghost sm" onClick={()=>setView('debts')}>Void in Debts</button>:null)
       :x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x).catch(e=>alert(conflictMsg(e)))}>Restore</button>
         :<span style={{display:'flex',gap:6}}>{!x.refunded&&<button className="ghost sm" onClick={()=>setModal({t:'edit',x})}>Edit</button>}

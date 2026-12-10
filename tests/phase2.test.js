@@ -307,6 +307,18 @@ describe('Phase 3a: debts and payments (F-110 to F-114, F-120, F-121)',()=>{
   it('buying withdraws once and marks Purchased',async()=>{
     S.store['households/h/funds/bike']={balance:200000};await D3.buyBike(H,user,25,{amount:180000,date:'2026-12-09',method:'Cash'});
     expect(st('funds/bike')).toMatchObject({balance:20000,status:'purchased'});});
+  it('bill rows show missed, due and upcoming months',async()=>{
+    const B=await import('../src/lib/bills.js'),bill={id:'b',name:'Power',amount:3000,dueDay:31,start:'2026-11',categoryId:'fixed'};
+    expect(B.occurrences([bill],{},'2026-12-29').map(r=>[r.due,r.state])).toEqual([['2026-11-30','missed'],['2026-12-31','due'],['2027-01-31','upcoming']]);
+    expect(B.occurrences([bill],{'b_2026-11':{skipped:true},'b_2026-12':{paid:1000}},'2026-12-10').map(r=>[r.state,r.left])).toEqual([['skipped',3000],['upcoming',2000]]);});
+  it('bill part payment, settle at a different amount, and undo',async()=>{
+    const r={key:'b_2026-12',month:'2026-12',bill:{id:'b',name:'Power',amount:3000,categoryId:'fixed'}},go=o=>D3.payBill(H,user,25,r,{date:'2026-12-09',method:'Cash',...o});
+    S.store['households/h/accounts/a1']={balance:10000};
+    await go({id:'1',amount:1000,accountId:'a1'});await expect(go({id:'2',amount:2500})).rejects.toThrow(/left/);
+    await go({id:'3',amount:2500,settle:true});expect(st('billMonths/b_2026-12')).toMatchObject({paid:3500,amount:3500});
+    await expect(go({id:'4',amount:1})).rejects.toThrow(/already paid/);expect(st(`periods/${P}/summaries/fixed`).used).toBe(3500);
+    await D3.undoBillPayment(H,user,{id:'billpay-3'});expect(st('billMonths/b_2026-12')).toMatchObject({paid:1000,amount:3000});
+    await D3.undoBillPayment(H,user,{id:'billpay-1'});expect(st('accounts/a1').balance).toBe(10000);expect(st(`periods/${P}/summaries/fixed`).used).toBe(0);});
   it('payments are included in a ledger rebuild and match the summary',()=>{
     const ex=[{id:'debtpay-p1',amount:6000,categoryId:'debt',subId:'d1'}];expect(rebuild(ex).debt).toEqual({used:6000,count:1,subs:{d1:6000}});});
   it('pace, projection, interest saved, overview and priority',()=>{
