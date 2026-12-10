@@ -8,7 +8,7 @@ const run=async(p,done)=>{if(!navigator.onLine){alert('This needs a connection.'
 const Bar=({v})=>v===null?null:<div role="progressbar" aria-valuenow={Math.round(v*100)} style={{height:8,borderRadius:4,background:'var(--line,#ddd)',overflow:'hidden',margin:'6px 0'}}><div style={{width:`${v*100}%`,height:'100%',background:'var(--ok)'}}/></div>;
 
 // F-110 to F-114 debts and payments, F-120 overview, F-121 projection and priority suggestion. Pawn renewals stay on the Pawn screen.
-export default function Debts({hid,user,startDay,today,debts,pawns,payments,methods}){
+export default function Debts({hid,user,startDay,today,debts,pawns,payments,methods,accounts=[]}){
   const [sheet,setSheet]=useState(null),ov=overview(debts,pawns),live=debts.filter(d=>d.status!=='closed'),closed=debts.filter(d=>d.status==='closed');
   const pr=priority(pawns);
   return <>
@@ -35,7 +35,7 @@ export default function Debts({hid,user,startDay,today,debts,pawns,payments,meth
       {!p.voided&&<button className="ghost sm" onClick={()=>{const r=prompt('Why void this payment? The balance and expense are reversed.');if(r)run(voidDebtPayment(hid,user,p,r));}}>Void</button>}</div>)}</details>}
     {closed.length>0&&<details className="card"><summary><b>Closed ({closed.length})</b></summary>{closed.map(d=><div key={d.id} className="row mu" style={{marginTop:6}}><span>{d.name} · paid {fmt(paidOf(d))}</span><button className="ghost sm" onClick={()=>run(setDebtStatus(hid,user,d,'open'))}>Reopen</button></div>)}</details>}
     {sheet?.t==='edit'&&<Edit d={sheet.d} today={today} onClose={()=>setSheet(null)} onSave={v=>run(saveDebt(hid,user,sheet.d,v),()=>setSheet(null))}/>}
-    {sheet?.t==='pay'&&<Pay kind={sheet.kind} t={sheet.target} today={today} methods={methods} onClose={()=>setSheet(null)} onSave={v=>run(payDebt(hid,user,startDay,{id:crypto.randomUUID(),kind:sheet.kind,targetId:sheet.target.id,...v}),()=>setSheet(null))}/>}
+    {sheet?.t==='pay'&&<Pay kind={sheet.kind} t={sheet.target} today={today} methods={methods} accounts={accounts} onClose={()=>setSheet(null)} onSave={v=>run(payDebt(hid,user,startDay,{id:crypto.randomUUID(),kind:sheet.kind,targetId:sheet.target.id,...v}),()=>setSheet(null))}/>}
     {sheet?.t==='sim'&&<Sim kind={sheet.kind} t={sheet.target} today={today} onClose={()=>setSheet(null)}/>}
   </>;
 }
@@ -49,7 +49,8 @@ function Edit({d,today,onSave,onClose}){
     <input placeholder="Note (optional)" value={nt} onChange={e=>setNt(e.target.value)}/>
     <button disabled={!n.trim()} onClick={()=>onSave({name:n.trim(),creditor:c.trim(),type:ty,total:whole(t),openingPaid:whole(o),note:nt,startDate:today})}>Save</button></Sheet>;
 }
-function Pay({kind,t,today,methods,onSave,onClose}){
+function Pay({kind,t,today,methods,accounts,onSave,onClose}){
+  const [acc,setAcc]=useState('');
   const [a,setA]=useState(''),[p,setP]=useState(''),[i,setI]=useState(''),[r,setR]=useState(''),[f,setF]=useState(''),[m,setM]=useState(methods[0]),[d,setD]=useState(today);
   const amt=whole(a),parts={principal:whole(p),interest:whole(i),renewal:whole(r),fees:whole(f)},chk=allocationCheck(amt,parts),rem=kind==='pawn'?(t.principal||0):remainingOf(t);
   const over=rem!==null&&parts.principal>rem;
@@ -58,9 +59,10 @@ function Pay({kind,t,today,methods,onSave,onClose}){
     <p className="mu">Split the payment. Only the principal part lowers what you owe. This also records the Debt repayment expense.</p>
     {F('Total paid (Rs.)',a,setA)}{F('Principal',p,setP)}{F('Interest',i,setI)}{F('Renewal interest',r,setR)}{F('Fees',f,setF)}
     <select aria-label="Payment method" value={m} onChange={e=>setM(e.target.value)}>{methods.map(x=><option key={x}>{x}</option>)}</select><input type="date" aria-label="Date" value={d} onChange={e=>setD(e.target.value)}/>
+    {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Paid from account (optional)</option>{accounts.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>}
     {a!==''&&!chk.ok&&<p className="warnbox" role="status">{chk.msg.replace(/^(\d+)/,n=>fmt(+n)).replace(/by (\d+)/,(_,n)=>`by ${fmt(+n)}`)}</p>}
     {over&&<p className="warnbox overbox" role="alert">Only {fmt(rem)} principal is left.</p>}
-    <button disabled={!chk.ok||over||!d} onClick={()=>onSave({date:d,amount:amt,...parts,method:m})}>Save payment</button></Sheet>;
+    <button disabled={!chk.ok||over||!d} onClick={()=>onSave({date:d,amount:amt,...parts,method:m,accountId:acc||null})}>Save payment</button></Sheet>;
 }
 function Sim({kind,t,today,onClose}){
   const [v,setV]=useState('');const n=whole(v);
