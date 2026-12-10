@@ -1,5 +1,6 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import {test,expect} from 'vitest';
+// Keep the original node:test style calls; vitest runs this file with npm test.
+const assert={equal:(a,b)=>expect(a).toBe(b),deepEqual:(a,b)=>expect(a).toEqual(b),ok:a=>expect(a).toBeTruthy()};
 import {
   pctChange, rollingAverage, compareCategories, goalProgress, gapChange, priceGapAlert,
   savingsProjection, emergencyTarget, forecastCashFlow, sumPeriodReports, addDays,
