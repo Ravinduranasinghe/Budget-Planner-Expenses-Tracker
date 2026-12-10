@@ -10,7 +10,7 @@ export const DRAW_ORDER=[{fundId:'savings',bucket:'s-emg'},{fundId:'savings',buc
 export const contributionId=(pid,fid)=>`contrib-${pid}-${fid}`;
 export const contribExpenseId=(pid,fid)=>`cx-${pid}-${fid}`;
 export const drawExpenseId=id=>`draw-${id}`;
-export const isFundLinked=x=>!!(x&&(x.fundId||x.contribution||x.opening));
+export const isFundLinked=x=>!!(x&&(x.fundId||x.contribution||x.opening||x.debtPayment));
 
 // F-176: the one place a fund balance can change. Throws instead of going below zero (total or bucket).
 export function post(fund,{amount,bucket}){

@@ -1,0 +1,59 @@
+// Phase 3a data operations: debts and debt payments (atomic). A payment creates the Debt repayment expense, the payment record
+// and the balance change together, or none of them (F-114, F-176).
+import {doc,collection,runTransaction,writeBatch,increment,serverTimestamp} from 'firebase/firestore';
+import {db} from './firebase';
+import {periodFor} from './lib/period';import {fmt} from './lib/money';
+import {allocationCheck,debtPaymentId,debtExpenseId,remainingOf,paidOf,principalCheck} from './lib/debt';
+const R=(hid,...p)=>doc(db,'households',hid,...p);
+const log=(w,hid,user,e)=>w.set(doc(collection(db,'households',hid,'history')),{by:user.uid,at:serverTimestamp(),...e});
+const read=async(tx,ref)=>{const s=await tx.get(ref);return s.exists()?s.data():null;};
+
+// F-110, F-111: add or edit a debt. Total is optional and any change is logged.
+export function saveDebt(hid,user,src,v){
+  const id=src?.id||`debt-${crypto.randomUUID().slice(0,8)}`,b=writeBatch(db);
+  b.set(R(hid,'debts',id),{name:v.name,creditor:v.creditor||'',type:v.type,total:v.total||0,openingPaid:v.openingPaid||0,note:v.note||'',status:src?.status||'open',...(src?{}:{paid:0,startDate:v.startDate})},{merge:true});
+  const tot=(src?.total||0)!==(v.total||0);
+  log(b,hid,user,{entity:'debt',entityId:id,action:src?'edit':'add',detail:src?`Edited debt "${v.name}"${tot?`; total ${src.total?fmt(src.total):'not set'} → ${v.total?fmt(v.total):'not set'}`:''}`:`Added debt "${v.name}"${v.total?` with total ${fmt(v.total)}`:''}${v.openingPaid?`, ${fmt(v.openingPaid)} paid before using the app`:''}`});
+  return b.commit();
+}
+export function setDebtStatus(hid,user,debt,status){
+  const b=writeBatch(db);b.update(R(hid,'debts',debt.id),{status});
+  log(b,hid,user,{entity:'debt',entityId:debt.id,action:status==='closed'?'close':'reopen',detail:`${status==='closed'?'Closed':'Reopened'} debt "${debt.name}"`});return b.commit();
+}
+// Pay a debt or a pawn loan. kind 'debt' targets debts/{id}; kind 'pawn' targets pawns/{id} (principal part lowers the loan).
+export function payDebt(hid,user,startDay,{id,kind='debt',targetId,date,amount,principal=0,interest=0,renewal=0,fees=0,method,note=''}){
+  const al=allocationCheck(amount,{principal,interest,renewal,fees});if(!al.ok)return Promise.reject(new Error(al.msg));
+  const pid=debtPaymentId(id),eid=debtExpenseId(id),p=periodFor(date,startDay),col=kind==='pawn'?'pawns':'debts';
+  return runTransaction(db,async tx=>{
+    const [t,dup]=await Promise.all([read(tx,R(hid,col,targetId)),read(tx,R(hid,'debtPayments',pid))]);
+    if(!t)throw new Error('Debt not found');if(dup)throw new Error('This payment was already saved.');
+    if(t.status==='closed'||t.status==='redeemed')throw new Error('This debt is closed.');
+    const rem=kind==='pawn'?(t.principal||0):remainingOf(t),bad=principalCheck(rem,principal);if(bad)throw new Error(bad);
+    const label=kind==='pawn'?`${t.item||'Pawn'} (${t.shop||''})`:t.name;
+    tx.set(R(hid,'debtPayments',pid),{debtId:targetId,kind,pawnId:kind==='pawn'?targetId:null,date,amount,principal,interest,renewal,fees,expenseId:eid,voided:false,periodId:p.id,method,note,by:user.uid,byName:user.displayName||'',at:serverTimestamp()});
+    const x={amount,categoryId:'debt',subId:targetId,date,periodId:p.id,note:note||`Payment · ${label}`,merchant:'',method};
+    tx.set(R(hid,'expenses',eid),{...x,rev:0,debtPayment:true,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
+    tx.set(R(hid,'periods',p.id,'summaries','debt'),{used:increment(amount),count:increment(1),subs:{[targetId]:increment(amount)}},{merge:true});
+    if(kind==='pawn')tx.update(R(hid,'pawns',targetId),{principal:increment(-principal),principalPaid:increment(principal),interestPaid:increment(interest+renewal),feesPaid:increment(fees)});
+    else tx.update(R(hid,'debts',targetId),{paid:increment(principal),interestPaid:increment(interest+renewal),feesPaid:increment(fees)});
+    log(tx,hid,user,{entity:'debt',entityId:targetId,action:'payment',detail:`Paid ${fmt(amount)} on ${label}: principal ${fmt(principal)}, interest ${fmt(interest+renewal)}, fees ${fmt(fees)}`});
+  });
+}
+// A wrong payment is voided (kept, marked, reason), which reverses the balance and the expense in one step.
+export function voidDebtPayment(hid,user,pay,reason){
+  if(!String(reason||'').trim())return Promise.reject(new Error('A reason is required'));
+  const pid=debtPaymentId(pay.id.replace(/^dp-/,'')),col=pay.kind==='pawn'?'pawns':'debts';
+  return runTransaction(db,async tx=>{
+    const [cur,exp]=await Promise.all([read(tx,R(hid,'debtPayments',pid)),read(tx,R(hid,'expenses',pay.expenseId))]);
+    if(!cur||cur.voided)throw new Error('This payment was already voided.');
+    tx.update(R(hid,'debtPayments',pid),{voided:true,voidReason:reason,voidedBy:user.uid});
+    if(exp&&!exp.deleted){
+      tx.update(R(hid,'expenses',pay.expenseId),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(exp.rev||0)+1});
+      tx.set(R(hid,'periods',exp.periodId,'summaries','debt'),{used:increment(-exp.amount),count:increment(-1),subs:{[cur.debtId]:increment(-exp.amount)}},{merge:true});
+    }
+    const u={interestPaid:increment(-(cur.interest+cur.renewal)),feesPaid:increment(-cur.fees)};
+    if(cur.kind==='pawn')tx.update(R(hid,col,cur.debtId),{...u,principal:increment(cur.principal),principalPaid:increment(-cur.principal)});
+    else tx.update(R(hid,col,cur.debtId),{...u,paid:increment(-cur.principal)});
+    log(tx,hid,user,{entity:'debt',entityId:cur.debtId,action:'payment-voided',detail:`Voided payment of ${fmt(cur.amount)} dated ${cur.date}`,reason});
+  });
+}

@@ -49,7 +49,7 @@ describe('pawn renew',()=>{
   it('records history, moves the date, keeps principal, and creates one Debt expense',async()=>{
     await D.renewPawn('h',user,25,pawn,{interest:24000,date:'2026-12-18',newDate:'2027-12-20',note:'',record:true,method:'Cash'});
     expect(find('households/h/pawns/p1/renewals/p1_2026-12-20')[0].v).toMatchObject({interestPaid:24000,oldDate:'2026-12-20',newDate:'2027-12-20',principal:100000,expenseId:'renew-p1_2026-12-20'});
-    const up=find('households/h/pawns/p1','update')[0].v;expect(up).toEqual({renewalDate:'2027-12-20',termStart:'2026-12-18'});expect('principal' in up).toBe(false);
+    const up=find('households/h/pawns/p1','update')[0].v;expect(up).toEqual({renewalDate:'2027-12-20',termStart:'2026-12-18',interestPaid:{inc:24000}});expect('principal' in up).toBe(false);
     expect(find('households/h/expenses/renew-p1_2026-12-20')[0].v).toMatchObject({amount:24000,categoryId:'debt',periodId:'2026-11-25',rev:0});
     expect(find('households/h/periods/2026-11-25/summaries/debt')[0].v.used).toEqual({inc:24000});});
   it('without recording there is no expense and no summary change',async()=>{

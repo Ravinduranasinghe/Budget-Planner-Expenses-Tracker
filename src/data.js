@@ -269,7 +269,7 @@ export function savePawn(hid,user,pawn,v){
 export function renewPawn(hid,user,startDay,pawn,{interest,date,newDate,note,record,method}){
   const rid=renewalId(pawn.id,pawn.renewalDate),b=writeBatch(db),eid=record&&interest>0?`renew-${rid}`:null;
   b.set(dref(hid,'pawns',pawn.id,'renewals',rid),{pawnId:pawn.id,renewedOn:date,interestPaid:interest,oldDate:pawn.renewalDate,newDate,principal:pawn.principal,by:user.uid,byName:user.displayName||'',at:serverTimestamp(),note:note||'',expenseId:eid});
-  b.update(dref(hid,'pawns',pawn.id),{renewalDate:newDate,termStart:date});
+  b.update(dref(hid,'pawns',pawn.id),{renewalDate:newDate,termStart:date,interestPaid:increment(interest||0)});
   if(eid){const p=periodFor(date,startDay),x={amount:interest,categoryId:'debt',subId:null,date,periodId:p.id,note:`Pawn renewal interest · ${pawn.ticket||pawn.item}`,merchant:pawn.shop||'',method};
     b.set(dref(hid,'expenses',eid),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});bump(b,hid,x,1);}
   logH(b,hid,user,{entity:'pawn',entityId:pawn.id,action:'renew',detail:`Renewed ${pawn.ticket||pawn.item}: interest ${fmt(interest)}, principal unchanged ${fmt(pawn.principal)}, next renewal ${newDate}`});
@@ -286,7 +286,7 @@ export function redeemPawn(hid,user,pawn,date){
 // Reads everything from the server (not the cache) so a backup reflects what is really stored.
 export async function collectAll(hid){
   const get=async(...p)=>(await getDocsFromServer(collection(db,'households',hid,...p))).docs.map(d=>({id:d.id,...d.data()}));
-  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','funds','contributions','accounts','accountMoves','reconciliations','refunds'];
+  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','funds','contributions','accounts','accountMoves','reconciliations','refunds','debts','debtPayments'];
   const [hs,...rest]=await Promise.all([getDocFromServer(doc(db,'households',hid)),...names.map(n=>get(n))]);
   const d=Object.fromEntries(names.map((n,i)=>[n,rest[i]]));
   const [items,sums,rens,leds]=await Promise.all([
@@ -311,8 +311,8 @@ export async function restoreHousehold(user,data,onProgress=()=>{}){
   const strip=({id,...v})=>v;
   // The rules require `by` to be the signed-in user on ledger, reconciliation and refund records, so a restore re-stamps it and keeps the original in `origBy`.
   const restamp=v=>({...v,origBy:v.by||null,by:user.uid,restored:true});
-  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses','funds','contributions','accounts','accountMoves'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
-  for(const c of ['reconciliations','refunds'])for(const x of data[c]||[])put([c],x.id,restamp(strip(R(x))));
+  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses','funds','contributions','accounts','accountMoves','debts'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
+  for(const c of ['reconciliations','refunds','debtPayments'])for(const x of data[c]||[])put([c],x.id,restamp(strip(R(x))));
   for(const x of data.listItems||[])ops.push([doc(db,'households',nid,'lists',x.listId,'items',x.id),(({id,listId,...v})=>v)(R(x))]);
   for(const x of data.summaries||[])ops.push([doc(db,'households',nid,'periods',x.periodId,'summaries',x.id),(({id,periodId,...v})=>v)(R(x))]);
   for(const x of data.ledger||[])ops.push([doc(db,'households',nid,'funds',x.fundId,'ledger',x.id),restamp((({id,fundId,...v})=>v)(R(x)))]);
