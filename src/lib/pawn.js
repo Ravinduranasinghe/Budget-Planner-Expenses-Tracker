@@ -18,6 +18,12 @@ export const expectedRenewalInterest=p=>unpaidInterest(p,p.renewalDate);
 // F-116: the shop's quoted redemption figure counts until the next renewal or principal change.
 export const liveQuote=p=>p.quote&&p.quote.date>=termStart(p)&&p.quote.principal===p.principal?p.quote:null;
 export const redemptionAmount=(p,today)=>liveQuote(p)?.amount??(p.principal||0)+unpaidInterest(p,today);
+// F-118 / 6.1: set-aside = max(0, target - saved) / months until the renewal date (at least 1).
+export function reservePlan(p,today){
+  const n=s=>s.split('-').map(Number),[y,m,d]=n(today),[ry,rm,rd]=n(p.renewalDate);
+  const months=Math.max(1,(ry-y)*12+rm-m-(rd<d?1:0)),target=expectedRenewalInterest(p),saved=p.reserve||0;
+  return {target,saved,months,monthly:Math.ceil(Math.max(0,target-saved)/months)};
+}
 export const defaultNextRenewal=p=>addMonths(p.renewalDate,p.termMonths||12);
 export const renewalId=(pawnId,oldDate)=>`${pawnId}_${oldDate}`;
 export const dueSoon=(pawns,today)=>pawns.map(p=>({p,...pawnStatus(p,today)})).filter(x=>x.state==='soon'||x.state==='overdue').sort((a,b)=>a.days-b.days);

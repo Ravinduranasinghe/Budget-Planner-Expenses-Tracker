@@ -2,9 +2,9 @@ import React,{useEffect,useState} from 'react';
 import {collection,onSnapshot,orderBy,query} from 'firebase/firestore';
 import {db} from '../firebase';
 import {savePawn,renewPawn,redeemPawn} from '../data';
-import {payDebt,saveQuote} from '../data3';
+import {payDebt,saveQuote,setAside} from '../data3';
 import {fmt} from '../lib/money';import {addMonths} from '../lib/dates';
-import {pawnStatus,accruedInterest,unpaidInterest,liveQuote,redemptionAmount,expectedRenewalInterest,defaultNextRenewal,buildIcs,pawnEvents} from '../lib/pawn';
+import {pawnStatus,accruedInterest,unpaidInterest,liveQuote,redemptionAmount,reservePlan,expectedRenewalInterest,defaultNextRenewal,buildIcs,pawnEvents} from '../lib/pawn';
 import {saveFile} from '../lib/files';
 import {Sheet,Seg,fire,whole,digits} from './ui';
 
@@ -21,7 +21,9 @@ export default function Pawn({hid,user,startDay,today,pawns,methods,accounts=[]}
     <button onClick={()=>setSheet({t:'edit'})}>+ Add pawn loan</button>
     {old.length>0&&<details className="card"><summary><b>Redeemed ({old.length})</b></summary>{old.map(p=><div key={p.id} className="row mu" style={{marginTop:6}}><span>{p.item} · {p.shop}</span><span>{p.redeemedOn||''}</span></div>)}</details>}
     {sheet?.t==='edit'&&<Edit p={sheet.p} today={today} onClose={()=>setSheet(null)} onSave={v=>{fire(savePawn(hid,user,sheet.p,v));setSheet(null);}}/>}
-    {sheet?.t==='renew'&&<Renew p={sheet.p} today={today} methods={methods} onClose={()=>setSheet(null)} onSave={v=>{fire(renewPawn(hid,user,startDay,sheet.p,v));setSheet(null);}}/>}
+    {sheet?.t==='renew'&&<Renew p={sheet.p} today={today} methods={methods} accounts={accounts} onClose={()=>setSheet(null)} onSave={v=>{fire(renewPawn(hid,user,startDay,sheet.p,v));setSheet(null);}}/>}
+    {sheet?.t==='aside'&&<Aside p={sheet.p} today={today} methods={methods} onClose={()=>setSheet(null)}
+      onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await setAside(hid,user,startDay,sheet.p,{...v,id:sheet.id});setSheet(null);}catch(e){alert(e.message);}}}/>}
     {sheet?.t==='redeem'&&<Redeem p={sheet.p} today={today} methods={methods} accounts={accounts} onClose={()=>setSheet(null)}
       onMark={()=>{fire(redeemPawn(hid,user,sheet.p,today));setSheet(null);}}
       onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await payDebt(hid,user,startDay,{...v,id:sheet.id,kind:'pawn',targetId:sheet.p.id,redeem:true});setSheet(null);}catch(e){alert(e.message);}}}/>}
@@ -40,7 +42,10 @@ function Card({p,today,hid,user,setSheet}){
     <div className="row mu"><span>Expected at renewal (estimate)</span><span>{fmt(expectedRenewalInterest(p))}</span></div>
     <div className="row mu"><span>Unpaid interest today</span><span>{fmt(unpaidInterest(p,today))}</span></div>
     <div className="row"><span>To redeem today{liveQuote(p)?` (shop quote, ${p.quote.date})`:' (estimate)'}</span><b>{fmt(redemptionAmount(p,today))}</b></div>
+    <div className="row"><span>Set aside for renewal</span><b>{fmt(reservePlan(p,today).saved)} of {fmt(reservePlan(p,today).target)}</b></div>
+    <div className="row mu"><span>To set aside each month ({reservePlan(p,today).months} left)</span><span>{fmt(reservePlan(p,today).monthly)}</span></div>
     <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}}>
+      <button className="ghost sm" onClick={()=>setSheet({t:'aside',p,id:crypto.randomUUID()})}>Set aside</button>
       <button className="ghost sm" onClick={()=>{const n=whole(prompt('Amount the pawn shop quotes to redeem (Rs.)'));if(n>0)fire(saveQuote(hid,user,p,n,today));}}>Shop quote</button>
       <button className="sm" onClick={()=>setSheet({t:'renew',p})}>Renew</button>
       <button className="ghost sm" onClick={()=>setSheet({t:'redeem',p,id:crypto.randomUUID()})}>Redeem</button>
@@ -59,6 +64,7 @@ function Redeem({p,today,methods,accounts,onSave,onMark,onClose}){
   const principal=p.principal||0,interest=whole(int),fees=whole(fee),amount=principal+interest+fees;
   return <Sheet title={`Redeem ${p.item}`} onClose={onClose}>
     <div className="row"><span>Principal</span><b>{fmt(principal)}</b></div>
+    {p.reserve>0&&<p className="mu">{fmt(p.reserve)} already set aside is used first, so it is not counted in the budget twice.</p>}
     <label className="mu">Interest (use the shop's figure)<input inputMode="numeric" value={int} onChange={e=>setInt(digits(e.target.value))}/></label>
     <label className="mu">Fees<input inputMode="numeric" value={fee} onChange={e=>setFee(digits(e.target.value))}/></label>
     <div className="row"><span>Total to pay</span><b>{fmt(amount)}</b></div>
@@ -67,6 +73,14 @@ function Redeem({p,today,methods,accounts,onSave,onMark,onClose}){
     {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Paid from account (optional)</option>{accounts.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>}
     {amount>0?<button disabled={!date} onClick={()=>onSave({date,amount,principal,interest,fees,method:m,accountId:acc||null})}>Pay and redeem</button>
       :<button onClick={onMark}>Mark redeemed</button>}</Sheet>;
+}
+function Aside({p,today,methods,onSave,onClose}){
+  const [a,setA]=useState(String(reservePlan(p,today).monthly||'')),[date,setDate]=useState(today);
+  return <Sheet title={`Set aside for ${p.item}`} onClose={onClose}>
+    <p className="mu">Counts in Debt repayment now. The money stays in your account until you pay the interest.</p>
+    <label className="mu">Amount (Rs.)<input inputMode="numeric" value={a} onChange={e=>setA(digits(e.target.value))}/></label>
+    <input type="date" aria-label="Date" value={date} onChange={e=>setDate(e.target.value)}/>
+    <button disabled={!(whole(a)>0)||!date} onClick={()=>onSave({amount:whole(a),date,method:methods[0]})}>Save</button></Sheet>;
 }
 function Edit({p,today,onSave,onClose}){
   const [shop,setShop]=useState(p?.shop||''),[ticket,setTicket]=useState(p?.ticket||''),[item,setItem]=useState(p?.item||''),[pr,setPr]=useState(String(p?.principal??'')),[rate,setRate]=useState(String(p?.rate??'')),[rp,setRp]=useState(p?.ratePeriod||'month'),
@@ -84,7 +98,8 @@ function Edit({p,today,onSave,onClose}){
     <label className="mu">Next renewal date<input type="date" value={rd} onChange={e=>{setRd(e.target.value);setTouched(true);}}/></label>
     <button disabled={!ok} onClick={()=>onSave({shop:shop.trim(),ticket:ticket.trim(),item:item.trim(),principal:whole(pr),rate:+rate,ratePeriod:rp,pawnDate:pd,termMonths:T,renewalDate:rd})}>Save</button></Sheet>;
 }
-function Renew({p,today,methods,onSave,onClose}){
+function Renew({p,today,methods,accounts,onSave,onClose}){
+  const [use,setUse]=useState(true),[acc,setAcc]=useState('');
   const [date,setDate]=useState(today),[int,setInt]=useState(String(expectedRenewalInterest(p))),[nd,setNd]=useState(defaultNextRenewal(p)),[rec,setRec]=useState(true),[m,setM]=useState(methods[0]),[note,setNote]=useState('');
   return <Sheet title={`Renew ${p.item}`} onClose={onClose}>
     <p className="mu">The principal stays {fmt(p.principal)}. The renewal date moves forward and a history entry is added. Use the amount your pawn shop quotes if it differs from the estimate.</p>
@@ -93,7 +108,9 @@ function Renew({p,today,methods,onSave,onClose}){
     <label className="mu">New renewal date<input type="date" value={nd} onChange={e=>setNd(e.target.value)}/></label>
     <label className="row"><span>Also record the interest as an expense in Debt repayment</span><input type="checkbox" style={{width:28,minHeight:28}} checked={rec} onChange={e=>setRec(e.target.checked)}/></label>
     {rec&&<select aria-label="Payment method" value={m} onChange={e=>setM(e.target.value)}>{methods.map(x=><option key={x}>{x}</option>)}</select>}
+    {p.reserve>0&&<label className="row"><span>Pay {fmt(Math.min(p.reserve,whole(int)))} from the money set aside</span><input type="checkbox" style={{width:28,minHeight:28}} checked={use} onChange={e=>setUse(e.target.checked)}/></label>}
+    {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Paid from account (optional)</option>{accounts.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>}
     <input placeholder="Note (optional)" value={note} onChange={e=>setNote(e.target.value)}/>
-    <button disabled={!date||!nd||nd<=p.renewalDate} onClick={()=>onSave({date,interest:whole(int),newDate:nd,note:note.trim(),record:rec,method:m})}>Renew</button>
+    <button disabled={!date||!nd||nd<=p.renewalDate} onClick={()=>onSave({date,interest:whole(int),newDate:nd,note:note.trim(),record:rec,method:m,fromReserve:use?Math.min(p.reserve||0,whole(int)):0,accountId:acc||null})}>Renew</button>
     {nd<=p.renewalDate&&<p className="mu" style={{color:'var(--over)'}}>The new date must be after {p.renewalDate}.</p>}</Sheet>;
 }

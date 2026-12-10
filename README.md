@@ -17,12 +17,13 @@ Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code),
 | 2026-12-10 | 3a | F-110 to F-114 (debts, optional total, opening paid, payment split into principal/interest/renewal interest/fees, one-step expense + balance), F-120 (overview), F-121 (months to clear, interest saved by paying pawn principal early, priority suggestion), void payment with reason, pawn principal payments, pawn interest paid total | 144 tests pass. Rules for `debts`/`debtPayments` added (rules tests for them not yet written/run). Not done in Phase 3: F-116 quoted override, F-118/F-119 reserve and redeem amount, F-122 lease, recurring bills, calendar, vault. |
 | 2026-12-10 | 3a fixes | Debt payments can be linked to the paying account (void returns the money); loan and pawn names shown instead of ids; a total below the amount already paid is rejected | PR #6. |
 | 2026-12-10 | 3b | F-116 (unpaid interest and redemption amount today, shop quote overrides), F-119 (pay and redeem in one step; voiding that payment reopens the loan), part payments lower pawn interest from their date | 148 tests pass. No rule changes. Pawn payments made before this update are not counted in the interest estimate. |
+| 2026-12-10 | 3c | F-118 (per-pawn renewal reserve: monthly set-aside, counted in Debt repayment; renewal and redeem use it first; included in allocated money on Accounts; renewal can be linked to an account) | 150 tests pass. No rule changes. Part payments (not redemption) do not draw on the reserve. A set-aside can only be undone from the current period's expense list. |
 
 **Still open for sign-off (1a and 1b):** the two-phone acceptance run (section 13.1) and `npm run test:rules` on a machine with Java. Filters cover the loaded period only (quota-safe); tag and funding-source filters come with Phase 2. Duplicate warning checks the loaded period too.
 
 **Run first on your machine:** `npm run test:rules` (needs Java). It has never run; it is the release-blocking I.4/I.22 check.
 
-**Left in Phase 3:** F-118 pawn renewal reserve (next); F-74, F-75, F-122 Bike buy-or-lease and lease; F-35, F-43 recurring bills and reminders; F-190 financial calendar; F-205 document vault; F-206 pawn valuation. Rules tests for `debts` and `debtPayments` are not written yet.
+**Left in Phase 3:** F-74, F-75, F-122 Bike buy-or-lease and lease (next); F-35, F-43 recurring bills and reminders; F-190 financial calendar; F-205 document vault; F-206 pawn valuation. Rules tests for `debts` and `debtPayments` are not written yet.
 
 ## Decisions and known gaps (read before building on this)
 - **Invite code is lifetime**, which conflicts with F-02/F-160 (7-day expiry, editable). Left as is because it was a deliberate earlier choice; the rules still enforce single use and revocation. Say if you want the 7-day default back.

@@ -272,6 +272,23 @@ describe('Phase 3a: debts and payments (F-110 to F-114, F-120, F-121)',()=>{
     const PW=await import('../src/lib/pawn.js');
     const p={principal:1000,rate:0,pawnDate:'2026-01-01',renewalDate:'2027-01-01',quote:{amount:1234,date:'2026-12-01',principal:1000}};
     expect(PW.redemptionAmount(p,'2026-12-10')).toBe(1234);expect(PW.redemptionAmount({...p,principal:900},'2026-12-10')).toBe(900);});
+  it('pawn reserve: monthly set-aside, undo, and redeem uses it without counting twice',async()=>{
+    const PW=await import('../src/lib/pawn.js');
+    S.store['households/h/pawns/w3']={item:'Bangle',principal:100000,rate:1,ratePeriod:'month',pawnDate:'2026-01-01',renewalDate:'2027-01-01',status:'active'};
+    S.store['households/h/accounts/a1']={balance:200000};
+    const w=()=>st('pawns/w3'),plan=PW.reservePlan(w(),'2026-09-01');
+    expect(plan.months).toBe(4);expect(plan.monthly).toBe(Math.ceil(plan.target/4));
+    await D3.setAside(H,user,25,{id:'w3'},{id:'s1',amount:3000,date:'2026-12-09',method:'Cash'});
+    await D3.setAside(H,user,25,{id:'w3'},{id:'s2',amount:500,date:'2026-12-09',method:'Cash'});
+    await D3.undoSetAside(H,user,{id:'reserve-s2',subId:'w3'});expect(w().reserve).toBe(3000);expect(st('accounts/a1').balance).toBe(200000);
+    await D3.payDebt(H,user,25,{id:'r',kind:'pawn',targetId:'w3',date:'2026-12-10',amount:112000,principal:100000,interest:12000,method:'Cash',accountId:'a1',redeem:true});
+    expect(w().reserve).toBe(0);expect(st('accounts/a1').balance).toBe(88000);expect(st(`periods/${P}/summaries/debt`).used).toBe(112000);
+    await expect(D3.undoSetAside(H,user,{id:'reserve-s1',subId:'w3'})).rejects.toThrow(/already been used/);
+    await D3.voidDebtPayment(H,user,{id:'dp-r',...st('debtPayments/dp-r')},'x');
+    expect(w().reserve).toBe(3000);expect(st('accounts/a1').balance).toBe(200000);expect(st(`periods/${P}/summaries/debt`).used).toBe(3000);});
+  it('renewal paid from the reserve only adds the rest to the budget',async()=>{
+    await D1.renewPawn(H,user,25,{id:'w4',principal:1,renewalDate:'2027-01-01'},{interest:1000,date:'2026-12-10',newDate:'2028-01-01',record:true,method:'Cash',fromReserve:600});
+    expect(st('expenses/renew-w4_2027-01-01').amount).toBe(400);expect(st('pawns/w4').reserve).toBe(-600);});
   it('payments are included in a ledger rebuild and match the summary',()=>{
     const ex=[{id:'debtpay-p1',amount:6000,categoryId:'debt',subId:'d1'}];expect(rebuild(ex).debt).toEqual({used:6000,count:1,subs:{d1:6000}});});
   it('pace, projection, interest saved, overview and priority',()=>{
