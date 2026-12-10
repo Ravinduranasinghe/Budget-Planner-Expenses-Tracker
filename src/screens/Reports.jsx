@@ -6,8 +6,10 @@ import {occurrences} from '../lib/bills';
 import {contributionRows,pendingTotal} from '../lib/funds';
 import {leaseDue} from '../lib/bike';
 import {loadReportData} from '../data4';
+import {saveFile} from '../lib/files';
 import {monthlyComparison,spendingSeries,yearReport,netWorth,freeCash,cashFlowForecast,shiftPeriodId,periodLabel} from '../phase4/reports';
 import {compareClose,periodStatus,statusText} from '../phase4/periods';
+import {monthlyReport,reportCsv,reportPdf} from '../phase4/export';
 
 const signed=n=>`${n>0?'+':n<0?'-':''}${fmt(Math.abs(n))}`;
 const pctText=p=>p===null?'n/a':`${p>0?'+':''}${p}%`;
@@ -47,6 +49,9 @@ export function ReportView({startDay=1,today,period,cats=[],allCats=[],funds={},
   const yr=useMemo(()=>yearReport({year,periodIds:yearIds,sumsByPeriod,receipts:data?.receipts||[],debtPays:data?.debtPays||[],renewals:data?.renewals||[],ledgers:data?.ledgers||[],funds,fundIds}),[year,yearIds.join(','),sumsByPeriod,data,funds,fundIds.join(',')]);
   const nw=useMemo(()=>netWorth({accounts,funds,debts,pawns}),[accounts,funds,debts,pawns]);
   const rows=useMemo(()=>occurrences(bills,billMonths,today,addDays(today,59).slice(0,7)),[bills,billMonths,today]);
+  const periodBills=useMemo(()=>occurrences(bills,billMonths,today,p.end.slice(0,7)).filter(r=>r.due>=p.start&&r.due<=p.end),[bills,billMonths,today,p.start,p.end]);
+  const monthly=useMemo(()=>monthlyReport({period:{...p,id:currentId,label:p.label||currentId.slice(0,7)},cats:allCats.length?allCats:cats,used:sumsByPeriod[currentId]||{},receipts:data?.receipts||[],bills:periodBills,pendingContrib,generated:today}),[p,currentId,allCats,cats,sumsByPeriod,data,pendingContrib,today,periodBills]);
+  const exportMonthly=kind=>saveFile(`family-budget-monthly-${currentId}.${kind}`,kind==='csv'?reportCsv(monthly):reportPdf(monthly),kind==='csv'?'text/csv':'application/pdf');
   const cf=useMemo(()=>freeCash({accounts,funds,debts,pawns,rows,period:p,pendingContrib}),[accounts,funds,debts,pawns,rows,p,pendingContrib]);
   const forecast=useMemo(()=>cashFlowForecast({openingFreeCash:cf.free,today,days:60,period:p,sources,receipts:data?.receipts||[],bills,billMonths,debts,pawns,rows}),[cf.free,today,p,sources,data,bills,billMonths,debts,pawns,rows]);
   const activePeriod=periods.find(x=>x.id===currentId);
@@ -57,7 +62,12 @@ export function ReportView({startDay=1,today,period,cats=[],allCats=[],funds={},
 
   return <>
     <div className="card">
-      <div className="row"><h2>Monthly comparison</h2><button className="ghost sm" onClick={onReload}>Refresh</button></div>
+      <div className="row"><h2>Monthly comparison</h2><span style={{display:'flex',gap:6}}>
+        <button className="ghost sm" onClick={()=>exportMonthly('csv')}>Export CSV</button>
+        <button className="ghost sm" onClick={()=>exportMonthly('pdf')}>Export PDF</button>
+        <button className="ghost sm" onClick={onReload}>Refresh</button>
+      </span></div>
+      <p className="mu">Export this period's report as CSV or PDF. It contains income, plan versus spent by category, bills and income receipts; nothing is changed or uploaded.</p>
       <p className="mu">{periodLabel(currentId)} against {cmp.previousId?periodLabel(cmp.previousId):'no previous period'}, the 3-period average and {cmp.lastYearId?periodLabel(cmp.lastYearId):'no same period last year'}.</p>
       {activePeriod&&<p className="mu">Period status: {statusText(activePeriod)}{periodStatus(activePeriod)!=='open'&&activePeriod.closedAt?` · closed ${activePeriod.closedAt.toDate?activePeriod.closedAt.toDate().toISOString().slice(0,10):''}`:''}.</p>}
       {closeDrift?.changed&&<div className="warnbox overbox" role="status">

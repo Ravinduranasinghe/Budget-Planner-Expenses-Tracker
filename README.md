@@ -2,7 +2,7 @@
 Built from *Master Requirements v2.6* (kept at `docs/requirements-v2.6.docx`, the source of truth).
 Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code), GitHub Pages.
 
-**Progress so far (2026-12-10):** Phases 0, 1a, 1b, 2 and 3 are built. Phase 4 is built through 4g: pure calculators, Reports, Funds and goals, Housing phases and sinking funds, Month close, merge/move categories, and the household health check with the weekly digest. **310 tests pass** and the production build succeeds. Remaining for Phase 4: CSV/PDF monthly report export (4h). Still open for sign-off: `npm run test:rules` on a machine with Java, and the two-phone acceptance runs for 1a, 1b and Phase 2.
+**Progress so far (2026-12-10):** Phases 0, 1a, 1b, 2 and 3 are built. **Phase 4 is complete through 4h:** pure calculators, Reports (including CSV/PDF export), Funds and goals, Housing phases and sinking funds, Month close, merge/move categories, the household health check and the weekly digest. **318 tests pass** and the production build succeeds. Still open for sign-off: `npm run test:rules` on a machine with Java, and the two-phone acceptance runs for 1a, 1b and Phase 2.
 
 ## Status (progress log)
 | Date | Phase | Done | Notes |
@@ -31,6 +31,7 @@ Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code),
 | 2026-12-10 | 4e | F-178 (close a period, reopen with a reason, and mark reports restated when entries change after close), F-210 (month-end checklist: income, bills, contributions, reconciliations, backup and leftovers), F-21 (leftovers are reviewed, then moved only after confirmation and a recorded transfer), F-102 (the start day can change after the latest period is closed, without overlapping stored periods) | 272 tests pass. New screen: More > Month close. No rule changes: status, close snapshot and the reopen/restatement log are fields on the existing period document (`src/data7.js`, `src/phase4/periods.js`). |
 | 2026-12-10 | 4f | F-18 (merge one spending or fixed category into another; move a sub-category to another parent, keeping every past entry, the stored plans and the summaries) | 293 tests pass. Plan screen: Merge… on a category and Move on a sub-category. Requires a reason and a connection, archives the merged source instead of deleting it, and logs old/new values. No rule changes (`src/data8.js`, `src/phase4/merge.js`). |
 | 2026-12-10 | 4g | F-203 (household health check: fixed lines not itemised, pending contributions older than 7 days, overdue bills, goal estimates older than 60 days, accounts not reconciled for 30 days, failed or stale backups, unsynced changes), F-209 (weekly digest on Home: spent, remaining, due in the next 14 days, failed syncs and backups) | 310 tests pass. New screen: More > Household health, plus a once-a-week digest card on Home. No rule changes; reconciliation now stores the last reconciled date on the account (`src/phase4/health.js`). |
+| 2026-12-10 | 4h | F-94 (export the monthly report as CSV and PDF) | 318 tests pass. Reports screen: Export CSV and Export PDF. The report contains income, plan versus spent by category, bills and income receipts; it is generated on the device and nothing is uploaded. No rule changes (`src/phase4/export.js`). |
 
 **Still open for sign-off (1a and 1b):** the two-phone acceptance run (section 13.1) and `npm run test:rules` on a machine with Java. Filters cover the loaded period only (quota-safe); tag and funding-source filters come with Phase 2. Duplicate warning checks the loaded period too.
 
@@ -38,7 +39,7 @@ Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code),
 
 **Phase 3 features are built.** Left for sign-off: two-phone run of Phase 3 acceptance checks; rules tests for `debts`, `debtPayments`, `bills`, `billMonths`, `documents` are not written; `npm run test:rules` has never run. Known gap: debts are not listed as planned sub-categories of Debt repayment (F-110).
 
-**Phase 4 is in progress.** 4a (pure calculators), 4b (Reports: monthly comparison, yearly summary, net worth, 60-day cash flow), 4c (Funds and goals: dated estimates, price log, price-gap alert, emergency target, savings projection), 4d (Housing phases and materials, sinking-fund items), 4e (month close, checklist, leftovers, reopen/restate and the start-day change), 4f (merge categories, move a sub-category) and 4g (household health check, weekly digest) are built. Remaining for Phase 4: PDF/CSV report export. No rule changes in 4a to 4g.
+**Phase 4 features are built.** 4a (pure calculators), 4b (Reports: monthly comparison, yearly summary, net worth, 60-day cash flow), 4c (Funds and goals: dated estimates, price log, price-gap alert, emergency target, savings projection), 4d (Housing phases and materials, sinking-fund items), 4e (month close, checklist, leftovers, reopen/restate and the start-day change), 4f (merge categories, move a sub-category), 4g (household health check, weekly digest) and 4h (CSV/PDF monthly report) are built. Still open for sign-off: the Phase 4 two-phone run and `npm run test:rules`. No rule changes in 4a to 4h.
 
 ## Decisions and known gaps (read before building on this)
 - **Invite code is lifetime**, which conflicts with F-02/F-160 (7-day expiry, editable). Left as is because it was a deliberate earlier choice; the rules still enforce single use and revocation. Say if you want the 7-day default back.
@@ -69,6 +70,12 @@ Paste requirements v2.6 + this repo + the table above, then use Prompt H from se
 2. APIs and Services, OAuth consent screen, Data access: add the scope `.../auth/drive.file` (the app can only see the files it creates). If the app is in Testing, add both Google accounts as test users.
 3. First tap on "Back up now" opens a Google consent popup. Allow it.
 Notes: the app cannot run in the background on the free plan, so it asks (banner and alert) when a backup is due and you tap once. The Drive token lasts about an hour and is never stored. Restore always goes into a new household; use More, Backup and export, then Households to switch, and create a fresh invite for your wife.
+
+## Phase 4h design notes
+- **One model, two formats (F-94).** `monthlyReport` builds a plain object from records the Reports screen has already loaded. The CSV and the PDF both render that object, so the two files always agree. Income is what was marked received; plan and spent cover Fixed and Spending lines; fund contributions and Pending contributions are shown separately; bills are the ones due inside the period.
+- **PDF without a dependency.** The PDF is written directly (A4, Helvetica, real xref table, pagination and a page footer). That keeps the bundle small and works offline. Text is limited to ASCII and long lines are clipped, so a category name cannot break the file.
+- **CSV safety.** Amounts are raw whole rupees so a spreadsheet can total them. The existing `cell` helper prefixes text that starts with `=`, `+`, `-` or `@`, so a category name is never run as a formula.
+- **Read-only and local.** Export only reads the loaded period; nothing is changed, uploaded or queued. The file is generated on the phone and downloaded directly.
 
 ## Phase 4e design notes
 - **Closing is a snapshot, not a freeze (F-178).** `closePeriod` writes `status`, `closedAt`, `closedBy` and a `close` object holding the period's plan and summary totals. Entries are not touched and no money moves, so a backdated expense still recalculates the period. Closing again is rejected, so a retry cannot duplicate a rollover.
