@@ -23,7 +23,7 @@ export function setDebtStatus(hid,user,debt,status){
   log(b,hid,user,{entity:'debt',entityId:debt.id,action:status==='closed'?'close':'reopen',detail:`${status==='closed'?'Closed':'Reopened'} debt "${debt.name}"`});return b.commit();
 }
 // Pay a debt or a pawn loan. kind 'debt' targets debts/{id}; kind 'pawn' targets pawns/{id} (principal part lowers the loan).
-export function payDebt(hid,user,startDay,{id,kind='debt',targetId,date,amount,principal=0,interest=0,renewal=0,fees=0,method,note='',accountId=null}){
+export function payDebt(hid,user,startDay,{id,kind='debt',targetId,date,amount,principal=0,interest=0,renewal=0,fees=0,method,note='',accountId=null,redeem=false}){
   const al=allocationCheck(amount,{principal,interest,renewal,fees});if(!al.ok)return Promise.reject(new Error(al.msg));
   const pid=debtPaymentId(id),eid=debtExpenseId(id),p=periodFor(date,startDay),col=kind==='pawn'?'pawns':'debts';
   return runTransaction(db,async tx=>{
@@ -31,24 +31,31 @@ export function payDebt(hid,user,startDay,{id,kind='debt',targetId,date,amount,p
     if(!t)throw new Error('Debt not found');if(dup)throw new Error('This payment was already saved.');
     if(t.status==='closed'||t.status==='redeemed')throw new Error('This debt is closed.');
     const rem=kind==='pawn'?(t.principal||0):remainingOf(t),bad=principalCheck(rem,principal);if(bad)throw new Error(bad);
+    if(redeem&&(kind!=='pawn'||principal!==(t.principal||0)))throw new Error('Redeeming must pay the whole principal. Reopen the screen and try again.');
     const label=kind==='pawn'?`${t.item||'Pawn'} (${t.shop||''})`:t.name;
-    tx.set(R(hid,'debtPayments',pid),{debtId:targetId,kind,pawnId:kind==='pawn'?targetId:null,date,amount,principal,interest,renewal,fees,expenseId:eid,voided:false,periodId:p.id,method,note,by:user.uid,byName:user.displayName||'',at:serverTimestamp()});
+    tx.set(R(hid,'debtPayments',pid),{debtId:targetId,kind,pawnId:kind==='pawn'?targetId:null,date,amount,principal,interest,renewal,fees,expenseId:eid,voided:false,redeem,periodId:p.id,method,note,by:user.uid,byName:user.displayName||'',at:serverTimestamp()});
     const x={amount,categoryId:'debt',subId:targetId,date,periodId:p.id,note:note||`Payment · ${label}`,merchant:'',method};
     tx.set(R(hid,'expenses',eid),{...x,rev:0,debtPayment:true,accountId,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
     tx.set(R(hid,'periods',p.id,'summaries','debt'),{used:increment(amount),count:increment(1),subs:{[targetId]:increment(amount)}},{merge:true});
     if(accountId)tx.set(R(hid,'accounts',accountId),{balance:increment(-amount)},{merge:true});
-    if(kind==='pawn')tx.update(R(hid,'pawns',targetId),{principal:increment(-principal),principalPaid:increment(principal),interestPaid:increment(interest+renewal),feesPaid:increment(fees)});
+    if(kind==='pawn')tx.update(R(hid,'pawns',targetId),{principal:increment(-principal),principalPaid:increment(principal),interestPaid:increment(interest+renewal),feesPaid:increment(fees),pays:{...t.pays,[pid]:{date,principal,interest:interest+renewal}},...(redeem?{status:'redeemed',redeemedOn:date}:{})});
     else tx.update(R(hid,'debts',targetId),{paid:increment(principal),interestPaid:increment(interest+renewal),feesPaid:increment(fees)});
     log(tx,hid,user,{entity:'debt',entityId:targetId,action:'payment',detail:`Paid ${fmt(amount)} on ${label}: principal ${fmt(principal)}, interest ${fmt(interest+renewal)}, fees ${fmt(fees)}`});
   });
+}
+// F-116: keep the redemption figure the pawn shop quoted.
+export function saveQuote(hid,user,pawn,amount,date){
+  const b=writeBatch(db);b.update(R(hid,'pawns',pawn.id),{quote:{amount,date,principal:pawn.principal}});
+  log(b,hid,user,{entity:'pawn',entityId:pawn.id,action:'quote',detail:`${pawn.item||'Pawn'}: shop quoted ${fmt(amount)} to redeem`});return b.commit();
 }
 // A wrong payment is voided (kept, marked, reason), which reverses the balance and the expense in one step.
 export function voidDebtPayment(hid,user,pay,reason){
   if(!String(reason||'').trim())return Promise.reject(new Error('A reason is required'));
   const pid=debtPaymentId(pay.id.replace(/^dp-/,'')),col=pay.kind==='pawn'?'pawns':'debts';
   return runTransaction(db,async tx=>{
-    const [cur,exp]=await Promise.all([read(tx,R(hid,'debtPayments',pid)),read(tx,R(hid,'expenses',pay.expenseId))]);
+    const [cur,exp,t]=await Promise.all([read(tx,R(hid,'debtPayments',pid)),read(tx,R(hid,'expenses',pay.expenseId)),read(tx,R(hid,col,pay.debtId))]);
     if(!cur||cur.voided)throw new Error('This payment was already voided.');
+    if(cur.kind==='pawn'&&t?.status==='redeemed'&&!cur.redeem)throw new Error('This loan is redeemed. Void the redemption payment first.');
     tx.update(R(hid,'debtPayments',pid),{voided:true,voidReason:reason,voidedBy:user.uid});
     if(exp&&!exp.deleted){
       tx.update(R(hid,'expenses',pay.expenseId),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(exp.rev||0)+1});
@@ -56,7 +63,8 @@ export function voidDebtPayment(hid,user,pay,reason){
       if(exp.accountId)tx.set(R(hid,'accounts',exp.accountId),{balance:increment(exp.amount)},{merge:true});
     }
     const u={interestPaid:increment(-(cur.interest+cur.renewal)),feesPaid:increment(-cur.fees)};
-    if(cur.kind==='pawn')tx.update(R(hid,col,cur.debtId),{...u,principal:increment(cur.principal),principalPaid:increment(-cur.principal)});
+    const {[pid]:gone,...pays}=t?.pays||{};
+    if(cur.kind==='pawn')tx.update(R(hid,col,cur.debtId),{...u,principal:increment(cur.principal),principalPaid:increment(-cur.principal),pays,...(cur.redeem?{status:'active',redeemedOn:null}:{})});
     else tx.update(R(hid,col,cur.debtId),{...u,paid:increment(-cur.principal)});
     log(tx,hid,user,{entity:'debt',entityId:cur.debtId,action:'payment-voided',detail:`Voided payment of ${fmt(cur.amount)} dated ${cur.date}`,reason});
   });
