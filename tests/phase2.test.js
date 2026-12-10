@@ -319,6 +319,13 @@ describe('Phase 3a: debts and payments (F-110 to F-114, F-120, F-121)',()=>{
     await expect(go({id:'4',amount:1})).rejects.toThrow(/already paid/);expect(st(`periods/${P}/summaries/fixed`).used).toBe(3500);
     await D3.undoBillPayment(H,user,{id:'billpay-3'});expect(st('billMonths/b_2026-12')).toMatchObject({paid:1000,amount:3000});
     await D3.undoBillPayment(H,user,{id:'billpay-1'});expect(st('accounts/a1').balance).toBe(10000);expect(st(`periods/${P}/summaries/fixed`).used).toBe(0);});
+  it('calendar merges bills, pawn renewals and lease instalments in date order',async()=>{
+    const C=await import('../src/lib/calendar.js');
+    const ev=C.calendarEvents({bills:[{id:'b',name:'Power',amount:3000,dueDay:5,start:'2026-12'}],billMonths:{'b_2027-01':{skipped:true}},
+      pawns:[{id:'w',item:'Ring',principal:0,rate:0,pawnDate:'2026-01-01',renewalDate:'2027-09-01'}],
+      debts:[{id:'l',type:'lease',creditor:'Co',instalment:30000,term:2,instalments:1,firstDue:'2026-12-20'}]},'2026-12-10');
+    expect(ev.map(e=>e.date)).toEqual(['2026-12-05','2027-01-20','2027-02-05','2027-03-05','2027-09-01']);
+    expect(C.dueWithin(ev,'2026-12-10',30)).toBe(3000);});
   it('payments are included in a ledger rebuild and match the summary',()=>{
     const ex=[{id:'debtpay-p1',amount:6000,categoryId:'debt',subId:'d1'}];expect(rebuild(ex).debt).toEqual({used:6000,count:1,subs:{d1:6000}});});
   it('pace, projection, interest saved, overview and priority',()=>{
