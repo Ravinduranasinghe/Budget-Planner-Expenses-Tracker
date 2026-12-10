@@ -69,6 +69,22 @@ service cloud.firestore {
         match /renewals/{rid} { allow read, create: if isMember(hid); allow update, delete: if false; }
       }
       match /backups/{id} { allow read, create: if isMember(hid); allow update, delete: if false; }
+      // Phase 2: funds, accounts, refunds. The fund balance can never go below zero (F-176); ledger entries are append-only (F-61, F-186).
+      match /funds/{fid} {
+        allow read: if isMember(hid);
+        allow create, update: if isMember(hid) && request.resource.data.get('balance', 0) >= 0;
+        allow delete: if false;
+        match /ledger/{id} {
+          allow read: if isMember(hid);
+          allow create: if isMember(hid) && request.resource.data.by == request.auth.uid && request.resource.data.amount is int && request.resource.data.amount != 0;
+          allow update, delete: if false;
+        }
+      }
+      match /contributions/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
+      match /accounts/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
+      match /accountMoves/{id} { allow read, create: if isMember(hid); allow update, delete: if false; }
+      match /reconciliations/{id} { allow read, create: if isMember(hid) && request.resource.data.by == request.auth.uid; allow update, delete: if false; }
+      match /refunds/{id} { allow read, create: if isMember(hid) && request.resource.data.by == request.auth.uid && request.resource.data.amount > 0; allow update, delete: if false; }
       // F-161 device list; F-163 per-user prefs live on users/{uid}
       match /devices/{id} { allow read, write: if isMember(hid); }
     }

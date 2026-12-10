@@ -5,8 +5,8 @@ import {conflictMsg} from './ui';
 const KEYS=['1','2','3','4','5','6','7','8','9','0','00','⌫'];
 
 // F-32: big keypad, presets and recent categories; F-173: duplicate warning; F-181: stale-copy guard.
-export default function Add({cats,presets,methods,recent,expenses,hh,user,today,startDay,edit,changed,onSaved,onClose}){
-  const [amt,setAmt]=useState(edit?String(edit.amount):''),[cat,setCat]=useState(edit?.categoryId||''),[sub,setSub]=useState(edit?.subId||''),[date,setDate]=useState(edit?.date||today),[note,setNote]=useState(edit?.note||''),[method,setMethod]=useState(edit?.method||methods[0]);
+export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh,user,today,startDay,edit,changed,onSaved,onClose}){
+  const [amt,setAmt]=useState(edit?String(edit.amount):''),[cat,setCat]=useState(edit?.categoryId||''),[sub,setSub]=useState(edit?.subId||''),[date,setDate]=useState(edit?.date||today),[note,setNote]=useState(edit?.note||''),[method,setMethod]=useState(edit?.method||methods[0]),[acc,setAcc]=useState(edit?.accountId||'');
   const c=cats.find(x=>x.id===cat),ok=+amt>0&&cat&&!changed;
   const press=k=>setAmt(a=>k==='⌫'?a.slice(0,-1):(a+k).replace(/^0+/,'').slice(0,9));
   useEffect(()=>{ // physical keyboard on a computer
@@ -14,7 +14,7 @@ export default function Add({cats,presets,methods,recent,expenses,hh,user,today,
     window.addEventListener('keydown',f);return()=>window.removeEventListener('keydown',f);
   },[]);
   const save=()=>{
-    const e={amount:Math.round(+amt),categoryId:cat,subId:sub,date,note,method};
+    const e={amount:Math.round(+amt),categoryId:cat,subId:sub,date,note,method,accountId:acc||null};
     if(edit){editExpense(hh.id,user,startDay,edit,e,'edited').catch(er=>alert(conflictMsg(er)));onClose();return;}
     const dup=findDuplicate(expenses,e);
     if(dup&&!confirm(`This looks like a duplicate: ${fmt(dup.amount)} on ${dup.date}${dup.note?` (${dup.note})`:''}, ${dup.method}. Save it anyway?`))return;
@@ -34,6 +34,7 @@ export default function Add({cats,presets,methods,recent,expenses,hh,user,today,
     <input type="date" aria-label="Date" value={date} onChange={e=>setDate(e.target.value)}/>
     <input placeholder="Merchant or note" value={note} onChange={e=>setNote(e.target.value)}/>
     <select aria-label="Payment method" value={method} onChange={e=>setMethod(e.target.value)}>{[...methods,...(edit&&!methods.includes(edit.method)?[edit.method]:[])].map(m=><option key={m}>{m}</option>)}</select>
+    {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Account (optional)</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}
     {!edit&&<button className="ghost" disabled={!ok} onClick={()=>{const n=prompt('Preset name (e.g. Bus fare)');if(n)savePreset(hh.id,{name:n,amount:Math.round(+amt),categoryId:cat,subId:sub||null,method}).catch(er=>alert(er.message));}}>Save as preset</button>}
     <button className="savebar" disabled={!ok} onClick={save}>{edit?'Save changes':'Save'}</button></div></div>;
 }

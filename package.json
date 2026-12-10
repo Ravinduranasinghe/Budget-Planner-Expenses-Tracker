@@ -1,4 +1,4 @@
 {"name":"family-budget","private":true,"version":"0.1.0","type":"module",
-"scripts":{"dev":"vite","build":"vite build","test":"vitest run tests/logic.test.js tests/ui.test.jsx tests/phase1b.test.js tests/ui1b.test.jsx tests/data1b.test.js","test:rules":"firebase emulators:exec --only firestore \"vitest run tests/rules.test.js\""},
+"scripts":{"dev":"vite","build":"vite build","test":"vitest run tests/logic.test.js tests/ui.test.jsx tests/phase1b.test.js tests/ui1b.test.jsx tests/data1b.test.js tests/phase2.test.js tests/ui2.test.jsx","test:rules":"firebase emulators:exec --only firestore \"vitest run tests/rules.test.js\""},
 "dependencies":{"firebase":"^11.0.0","react":"^18.3.1","react-dom":"^18.3.1"},
 "devDependencies":{"@vitejs/plugin-react":"^4.3.0","vite":"^5.4.0","vitest":"^2.1.0","@firebase/rules-unit-testing":"^4.0.0","firebase-tools":"^13.0.0"}}

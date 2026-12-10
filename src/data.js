@@ -52,6 +52,8 @@ const catRef=(hid,cid)=>doc(db,'households',hid,'categories',cid);
 const per=(hid,pid)=>doc(db,'households',hid,'periods',pid);
 const sumRef=(hid,pid,cid)=>doc(db,'households',hid,'periods',pid,'summaries',cid);
 const hist=(hid)=>doc(collection(db,'households',hid,'history'));
+// F-131: optional account link. The account balance moves in the same batch as the entry (sign: +1 money in, -1 money out).
+const acctBump=(b,hid,id,delta)=>{if(id&&delta)b.set(doc(db,'households',hid,'accounts',id),{balance:increment(delta)},{merge:true});};
 function bump(b,hid,x,sign){ // F-189 summary doc, incl. per-sub-category totals
   const n=sign*x.amount,u={used:increment(n),count:increment(sign)};
   if(x.subId)u.subs={[x.subId]:increment(n)};
@@ -61,15 +63,16 @@ function bump(b,hid,x,sign){ // F-189 summary doc, incl. per-sub-category totals
 export function addExpense(hid,user,startDay,e){
   const id=e.id,p=periodFor(e.date,startDay),b=writeBatch(db);
   const x={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',merchant:e.merchant||'',method:e.method};
-  b.set(doc(db,'households',hid,'expenses',id),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
-  bump(b,hid,x,1);b.commit().catch(e=>console.error('addExpense',e));return {id,rev:0,...x};
+  b.set(doc(db,'households',hid,'expenses',id),{...x,accountId:e.accountId||null,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
+  bump(b,hid,x,1);acctBump(b,hid,e.accountId,-x.amount);b.commit().catch(e=>console.error('addExpense',e));return {id,rev:0,...x};
 }
 // F-171: edit keeps old values in append-only history; summaries move with the entry (also across periods).
 export function editExpense(hid,user,startDay,old,e,reason=''){
   const p=periodFor(e.date,startDay),b=writeBatch(db);
-  const nx={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',method:e.method};
-  b.update(doc(db,'households',hid,'expenses',old.id),{...nx,rev:(old.rev||0)+1});
+  const nx={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',method:e.method},na=e.accountId||null;
+  b.update(doc(db,'households',hid,'expenses',old.id),{...nx,accountId:na,rev:(old.rev||0)+1});
   bump(b,hid,old,-1);bump(b,hid,nx,1);
+  if((old.accountId||null)!==na||old.amount!==nx.amount){acctBump(b,hid,old.accountId,old.amount);acctBump(b,hid,na,-nx.amount);}
   const pick=o=>({amount:o.amount,categoryId:o.categoryId,subId:o.subId||null,date:o.date,note:o.note||'',method:o.method});
   b.set(hist(hid),{entity:'expense',entityId:old.id,action:'edit',old:pick(old),new:pick(nx),by:user.uid,at:serverTimestamp(),reason});
   return b.commit();
@@ -88,14 +91,14 @@ export const savePreset=(hid,p)=>writeBatch(db).set(doc(collection(db,'household
 export function deleteExpense(hid,user,x,reason=''){
   const b=writeBatch(db);
   b.update(doc(db,'households',hid,'expenses',x.id),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(x.rev||0)+1});
-  bump(b,hid,x,-1);
+  bump(b,hid,{...x,amount:x.amount-(x.refunded||0)},-1);acctBump(b,hid,x.accountId,x.amount-(x.refunded||0));
   b.set(doc(collection(db,'households',hid,'history')),{entity:'expense',entityId:x.id,action:'delete',old:{amount:x.amount,categoryId:x.categoryId,date:x.date,note:x.note||''},by:user.uid,at:serverTimestamp(),reason});
   return b.commit();
 }
 export function restoreExpense(hid,user,x){
   const b=writeBatch(db);
   b.update(doc(db,'households',hid,'expenses',x.id),{deleted:false,deletedAt:null,deletedBy:null,rev:(x.rev||0)+1});
-  bump(b,hid,x,1);
+  bump(b,hid,{...x,amount:x.amount-(x.refunded||0)},1);acctBump(b,hid,x.accountId,-(x.amount-(x.refunded||0)));
   b.set(doc(collection(db,'households',hid,'history')),{entity:'expense',entityId:x.id,action:'restore',by:user.uid,at:serverTimestamp()});
   return b.commit();
 }
@@ -182,8 +185,8 @@ export function saveMethods(hid,user,methods,detail){
 // I.24: read the ledger and summaries from the server (a cached read could hide the very problem being checked).
 export async function loadLedger(hid,pid){
   const base=['households',hid],q=n=>getDocsFromServer(query(collection(db,...base,n),where('periodId','==',pid)));
-  const [e,t,s]=await Promise.all([q('expenses'),q('transfers'),getDocsFromServer(collection(db,...base,'periods',pid,'summaries'))]);
-  return {expenses:e.docs.map(x=>x.data()),transfers:t.docs.map(x=>x.data()),summaries:Object.fromEntries(s.docs.map(x=>[x.id,x.data()]))};
+  const [e,t,s,rf]=await Promise.all([q('expenses'),q('transfers'),getDocsFromServer(collection(db,...base,'periods',pid,'summaries')),q('refunds')]);
+  return {expenses:e.docs.map(x=>({id:x.id,...x.data()})),transfers:t.docs.map(x=>x.data()),refunds:rf.docs.map(x=>x.data()),summaries:Object.fromEntries(s.docs.map(x=>[x.id,x.data()]))};
 }
 export function applyRebuild(hid,user,pid,rebuilt,diffs){
   const b=writeBatch(db);
@@ -283,15 +286,16 @@ export function redeemPawn(hid,user,pawn,date){
 // Reads everything from the server (not the cache) so a backup reflects what is really stored.
 export async function collectAll(hid){
   const get=async(...p)=>(await getDocsFromServer(collection(db,'households',hid,...p))).docs.map(d=>({id:d.id,...d.data()}));
-  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods'];
+  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','funds','contributions','accounts','accountMoves','reconciliations','refunds'];
   const [hs,...rest]=await Promise.all([getDocFromServer(doc(db,'households',hid)),...names.map(n=>get(n))]);
   const d=Object.fromEntries(names.map((n,i)=>[n,rest[i]]));
-  const [items,sums,rens]=await Promise.all([
+  const [items,sums,rens,leds]=await Promise.all([
     Promise.all(d.lists.map(async l=>(await get('lists',l.id,'items')).map(x=>({...x,listId:l.id})))),
     Promise.all(d.periods.map(async p=>(await get('periods',p.id,'summaries')).map(x=>({...x,periodId:p.id})))),
-    Promise.all(d.pawns.map(async p=>(await get('pawns',p.id,'renewals')).map(x=>({...x,pawnId:p.id}))))]);
+    Promise.all(d.pawns.map(async p=>(await get('pawns',p.id,'renewals')).map(x=>({...x,pawnId:p.id})))),
+    Promise.all(d.funds.map(async f=>(await get('funds',f.id,'ledger')).map(x=>({...x,fundId:f.id}))))]);
   const {inviteCode,...household}=hs.data();
-  return ser({household:{id:hid,...household},...d,listItems:items.flat(),summaries:sums.flat(),renewals:rens.flat()});
+  return ser({household:{id:hid,...household},...d,listItems:items.flat(),summaries:sums.flat(),renewals:rens.flat(),ledger:leds.flat()});
 }
 export function recordBackup(hid,user,rec){
   const b=writeBatch(db),id=crypto.randomUUID();
@@ -305,9 +309,13 @@ export async function restoreHousehold(user,data,onProgress=()=>{}){
   const {id:oldId,inviteCode,members,restoring,...hdoc}=R(data.household||{});
   const put=(path,id,v)=>ops.push([doc(db,'households',nid,...path,id),v]);
   const strip=({id,...v})=>v;
-  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
+  // The rules require `by` to be the signed-in user on ledger, reconciliation and refund records, so a restore re-stamps it and keeps the original in `origBy`.
+  const restamp=v=>({...v,origBy:v.by||null,by:user.uid,restored:true});
+  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses','funds','contributions','accounts','accountMoves'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
+  for(const c of ['reconciliations','refunds'])for(const x of data[c]||[])put([c],x.id,restamp(strip(R(x))));
   for(const x of data.listItems||[])ops.push([doc(db,'households',nid,'lists',x.listId,'items',x.id),(({id,listId,...v})=>v)(R(x))]);
   for(const x of data.summaries||[])ops.push([doc(db,'households',nid,'periods',x.periodId,'summaries',x.id),(({id,periodId,...v})=>v)(R(x))]);
+  for(const x of data.ledger||[])ops.push([doc(db,'households',nid,'funds',x.fundId,'ledger',x.id),restamp((({id,fundId,...v})=>v)(R(x)))]);
   for(const x of data.renewals||[])ops.push([doc(db,'households',nid,'pawns',x.pawnId,'renewals',x.id),(({id,pawnId,...v})=>v)(R(x))]);
   for(const x of data.history||[]){const v=strip(R(x));put(['history'],x.id,{...v,origBy:v.by||null,by:user.uid,restored:true});}
   for(const x of data.users||[])put(['users'],x.id,strip(R(x)));
