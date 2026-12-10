@@ -72,3 +72,21 @@ describe('Phase 1b collections',()=>{
     await assertSucceeds(setDoc(doc(d,'households/new1/expenses/e1'),{amount:1,rev:3}));await assertSucceeds(updateDoc(doc(d,'households/new1'),{restoring:false}));
     await assertFails(getDoc(doc(env.authenticatedContext('z').firestore(),'households/new1')));});
 });
+describe('Phase 2 rules (F-61, F-76, F-133, F-172, F-176)',()=>{
+  const A=()=>env.authenticatedContext('a').firestore(),Z=()=>env.authenticatedContext('z').firestore();
+  it('a fund balance can never be written below zero; a non-member cannot touch funds',async()=>{
+    const f=doc(A(),'households/h1/funds/bike');await assertSucceeds(setDoc(f,{balance:100,n:1}));await assertSucceeds(updateDoc(f,{balance:0,n:2}));
+    await assertFails(updateDoc(f,{balance:-1,n:3}));await assertFails(setDoc(doc(A(),'households/h1/funds/new'),{balance:-5}));await assertFails(deleteDoc(f));
+    await assertFails(setDoc(doc(Z(),'households/h1/funds/bike'),{balance:5}));await assertFails(getDoc(doc(Z(),'households/h1/funds/bike')));});
+  it('fund ledger entries are append-only, signed by the writer, never zero or fractional',async()=>{
+    const l=doc(A(),'households/h1/funds/bike/ledger/e1');await assertSucceeds(setDoc(l,{by:'a',amount:500}));await assertFails(updateDoc(l,{amount:600}));await assertFails(deleteDoc(l));
+    await assertFails(setDoc(doc(A(),'households/h1/funds/bike/ledger/e2'),{by:'b',amount:5}));await assertFails(setDoc(doc(A(),'households/h1/funds/bike/ledger/e3'),{by:'a',amount:0}));
+    await assertFails(setDoc(doc(A(),'households/h1/funds/bike/ledger/e4'),{by:'a',amount:1.5}));await assertFails(setDoc(doc(Z(),'households/h1/funds/bike/ledger/e5'),{by:'z',amount:5}));});
+  it('reconciliations and refunds are append-only; refunds must be positive',async()=>{
+    const r=doc(A(),'households/h1/reconciliations/r1');await assertSucceeds(setDoc(r,{by:'a',diff:-5}));await assertFails(updateDoc(r,{diff:0}));await assertFails(deleteDoc(r));
+    const f=doc(A(),'households/h1/refunds/f1');await assertSucceeds(setDoc(f,{by:'a',amount:10}));await assertFails(updateDoc(f,{amount:20}));await assertFails(deleteDoc(f));await assertFails(setDoc(doc(A(),'households/h1/refunds/f2'),{by:'a',amount:0}));});
+  it('accounts and contributions: members only, never hard-deleted; account moves are append-only',async()=>{
+    for(const p of ['accounts/a1','contributions/c1']){await assertSucceeds(setDoc(doc(A(),'households/h1/'+p),{x:1}));await assertFails(deleteDoc(doc(A(),'households/h1/'+p)));await assertFails(setDoc(doc(Z(),'households/h1/'+p),{x:2}));}
+    const m=doc(A(),'households/h1/accountMoves/m1');await assertSucceeds(setDoc(m,{amount:5}));await assertFails(updateDoc(m,{amount:6}));await assertFails(deleteDoc(m));});
+});
+

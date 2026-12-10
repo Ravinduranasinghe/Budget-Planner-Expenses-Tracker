@@ -21,10 +21,12 @@ export function itemised(cat){
 }
 
 // I.24: rebuild per-category summaries from the ledger and compare with the stored summary documents.
-export function rebuild(expenses,transfers=[]){
-  const out={},row=c=>out[c]||(out[c]={used:0,count:0,subs:{}});
-  for(const x of expenses){if(x.deleted)continue;const r=row(x.categoryId);r.used+=x.amount;r.count+=1;if(x.subId)r.subs[x.subId]=(r.subs[x.subId]||0)+x.amount;}
+export function rebuild(expenses,transfers=[],refunds=[]){
+  const out={},row=c=>out[c]||(out[c]={used:0,count:0,subs:{}}),live={};
+  // Expenses paid from a fund (fundId) never touch a category summary (F-72); refunds reduce the original category (F-172).
+  for(const x of expenses){if(x.deleted||x.fundId)continue;if(x.id)live[x.id]=x;const r=row(x.categoryId);r.used+=x.amount;r.count+=1;if(x.subId)r.subs[x.subId]=(r.subs[x.subId]||0)+x.amount;}
   for(const t of transfers){row(t.from).used+=t.amount;row(t.to).used-=t.amount;}
+  for(const f of refunds){const e=live[f.expenseId];if(!e)continue;const r=row(e.categoryId);r.used-=f.amount;if(e.subId)r.subs[e.subId]=(r.subs[e.subId]||0)-f.amount;}
   return out;
 }
 export function diffSummaries(summaries,rebuilt){
