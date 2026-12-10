@@ -1,6 +1,6 @@
 import React from 'react';
 import {DEFAULT_PREFS} from '../lib/notify';
-const LABELS=[['allocation','Allocated more than income'],['warn','Category reaches 75%'],['over','Category goes over budget'],['partner','Changes made by your partner']];
+const LABELS=[['allocation','Allocated more than income'],['income','Income late or short'],['warn','Category reaches 75%'],['over','Category goes over budget'],['partner','Changes made by your partner']];
 // F-163: one list; preferences are per user and saved on the user's own record.
 export default function Inbox({notes,prefs,onPrefs,onSeen}){
   const P={...DEFAULT_PREFS,...prefs};

@@ -10,7 +10,9 @@ Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code),
 | 2026-12-09 | 1a (cont. 2) + Phase 0 leftovers | F-13 (add/rename/reorder/archive), F-14/F-15 (sub-categories with amount, due day, note; itemised vs not-yet-itemised; raise-parent prompt), F-16 (buffer flag), F-19 (period start with plan snapshot), F-102 (start-day setting), F-150 (mid-month opening entries), F-163 (notification centre + per-user prefs), F-100 (theme toggle), F-04 (PIN lock), F-161 (device list), F-152 (partial: mid-month step skip/resume) | **Security fix:** household `update` rule let a non-member write themselves into `members`; now checked against the before-state. 31 logic and render tests pass; rules tests extended but still not run (emulator download blocked in the build sandbox). |
 | 2026-12-09 | 1a complete (pending two-phone run) | F-32 (big keypad, recent categories), F-130 (editable payment methods), F-173 (duplicate warning), F-36 (filters: category, method, person, date, amount), F-181 (stale-copy guard: `rev` on expenses, enforced in rules), F-174 (already stored: date + createdAt), I.24 (More > Data check: rebuild from ledger, compare, fix) | 45 logic and render tests pass. **Deploy order: app first, then `firestore:rules`** (the new rule rejects edits that do not send `rev`, which the previous app version does not). |
 
-**Still open for 1a sign-off:** the two-phone acceptance run (section 13.1) and `npm run test:rules` on a machine with Java. Filters cover the loaded period only (quota-safe); tag and funding-source filters come with Phase 2. Duplicate warning checks the loaded period too. Next: Phase 1b.
+| 2026-12-09 | 1b | F-06 to F-09 (income sources, mark received with actual amount and date, expected vs received, shortfall flags, one-off income), F-50 to F-54 and F-57 (shopping list with checkboxes, items with qty, unit, planned and actual price, store, note and tag; tick asks the price and creates exactly one expense; totals and remaining Essentials and Food budget; master template that builds each month's list), F-113, F-115, F-117, F-197 (pawn loans, Renew, banner from 30 days, Overdue, reminders in the Alerts list and on the dashboard every time the app opens), F-199 (.ics file, alarms 30, 14, 7, 1 days), F-92, F-93, F-162, F-182, F-184, F-198 (Drive backup verified by checksum and counts, restore preview, restore into a new household, local .zip export, 24 hour and failure warnings) | 96 logic, render and data-operation tests pass. New rules are covered by emulator tests that have not been run yet. Drive needs setup, see "Google Drive setup". |
+
+**Still open for sign-off (1a and 1b):** the two-phone acceptance run (section 13.1) and `npm run test:rules` on a machine with Java. Filters cover the loaded period only (quota-safe); tag and funding-source filters come with Phase 2. Duplicate warning checks the loaded period too. Next: Phase 1b.
 
 **Run first on your machine:** `npm run test:rules` (needs Java). It has never run; it is the release-blocking I.4/I.22 check.
 
@@ -34,3 +36,18 @@ Tests: `npm test` (logic + screen render smoke tests), `npm run test:rules` (sec
 
 ## Continuing in another AI tool
 Paste requirements v2.6 + this repo + the table above, then use Prompt H from section 17.
+
+## Google Drive setup (needed once for backups)
+1. Google Cloud console, project `budget-planner-fbe90` (the Firebase project): APIs and Services, Library, enable **Google Drive API**.
+2. APIs and Services, OAuth consent screen, Data access: add the scope `.../auth/drive.file` (the app can only see the files it creates). If the app is in Testing, add both Google accounts as test users.
+3. First tap on "Back up now" opens a Google consent popup. Allow it.
+Notes: the app cannot run in the background on the free plan, so it asks (banner and alert) when a backup is due and you tap once. The Drive token lasts about an hour and is never stored. Restore always goes into a new household; use More, Backup and export, then Households to switch, and create a fresh invite for your wife.
+
+## Phase 1b design notes
+- **Income:** expected income is the sum of active sources; until a source exists the plan uses Rs. 152,000. Marking a source received uses a fixed id per source and period, so it cannot duplicate.
+- **Shopping tick:** the expense id is `shop-<itemId>`; unticking soft-deletes it and re-ticking revives it. The expense `rev` rule makes a simultaneous tick from the other phone fail instead of double counting. The tick only reads the loaded period; re-ticking an item from an earlier period needs a connection.
+- **Pawn renew:** the renewal id is `<pawnId>_<old renewal date>` and the rules refuse updates, so two phones cannot renew the same date twice. Interest estimate uses the 6.1 formula and can be overwritten. "Also record as expense" books it to Debt repayment; untick it if you track that elsewhere.
+- **Reminders limit:** the .ics file is a snapshot. After a renewal, download it again and import it; events keep the same UID so they update.
+- **Phase 3 still to do for pawns:** payoff projection, reserve (F-118), redeem payment allocation (F-114, F-119).
+- **Restore:** history entries are re-stamped with the restoring user in `by`; the original author is kept in `origBy`.
+- **Not in this version:** receipt images (Phase 5), automatic background backup, 30-day purge of deleted entries.

@@ -1,9 +1,11 @@
-import {doc,collection,writeBatch,increment,serverTimestamp,getDoc,arrayUnion,setDoc,updateDoc,getDocs,getDocsFromServer,query,limit,where} from 'firebase/firestore';
+import {doc,collection,writeBatch,increment,serverTimestamp,getDoc,arrayUnion,setDoc,updateDoc,getDocs,getDocsFromServer,getDocFromServer,query,limit,where,Timestamp} from 'firebase/firestore';
 import {db} from './firebase';
 import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
 import {fmt} from './lib/money';
 import {totalPlanned} from './lib/calc';
+import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
+import {ser,revive} from './lib/backup';
 const hh=id=>doc(db,'households',id);
 
 // F-02/F-160: single-use, 7-day, revocable invite. Code = "<hid>.<secret>"
@@ -33,10 +35,17 @@ export async function joinHousehold(user,code){
   b.set(doc(db,'households',hid,'users',user.uid),{name:user.displayName||'',email:user.email||''});
   await b.commit();return hid;
 }
-export async function findHousehold(uid){
+// A household being restored from a backup is hidden until the restore finishes. If this account belongs to several, the last chosen one wins.
+const KEY='fb.hh';
+export const setActiveHousehold=id=>{try{localStorage.setItem(KEY,id);}catch{}};
+export async function findHouseholds(uid){
   const {query,where,getDocs,collection:c}=await import('firebase/firestore');
   const s=await getDocs(query(c(db,'households'),where('members','array-contains',uid)));
-  return s.empty?null:{id:s.docs[0].id,...s.docs[0].data()};
+  return s.docs.map(d=>({id:d.id,...d.data()})).filter(h=>!h.restoring);
+}
+export async function findHousehold(uid){
+  const all=await findHouseholds(uid);let pref;try{pref=localStorage.getItem(KEY);}catch{}
+  return all.find(h=>h.id===pref)||all[0]||null;
 }
 
 const catRef=(hid,cid)=>doc(db,'households',hid,'categories',cid);
@@ -182,3 +191,132 @@ export function applyRebuild(hid,user,pid,rebuilt,diffs){
   b.set(hist(hid),{entity:'summary',entityId:pid,action:'rebuild',detail:`Rebuilt ${diffs.length} summary document${diffs.length===1?'':'s'} for ${pid} from the ledger`,by:user.uid,at:serverTimestamp()});
   return b.commit();
 }
+
+// ---------- Phase 1b: income (F-06 to F-09) ----------
+const dref=(hid,...p)=>doc(db,'households',hid,...p);
+const logH=(b,hid,user,e)=>b.set(hist(hid),{by:user.uid,at:serverTimestamp(),...e});
+export function saveIncomeSource(hid,user,src,v,reason=''){
+  const id=src?.id||`inc-${crypto.randomUUID().slice(0,8)}`,b=writeBatch(db);
+  b.set(dref(hid,'incomeSources',id),{name:v.name,receiver:v.receiver||'',receiverUid:v.receiverUid||null,expected:v.expected,expectedDay:v.expectedDay||null,archived:!!v.archived},{merge:true});
+  const detail=!src?`Added income source "${v.name}" (${fmt(v.expected)}, day ${v.expectedDay||'-'})`:v.archived&&!src.archived?`Archived income source "${src.name}"`:`${v.name}: ${fmt(src.expected)} → ${fmt(v.expected)}${v.expectedDay!==src.expectedDay?`, day ${v.expectedDay||'-'}`:''}`;
+  logH(b,hid,user,{entity:'income',entityId:id,action:src?'edit':'add',detail,reason});
+  return b.commit();
+}
+export function markReceived(hid,user,period,src,amount,date){
+  const id=receiptId(period.id,src.id),b=writeBatch(db);
+  b.set(dref(hid,'incomeReceipts',id),{periodId:period.id,sourceId:src.id,label:src.name,amount,date,by:user.uid,byName:user.displayName||'',deleted:false,at:serverTimestamp()});
+  logH(b,hid,user,{entity:'income',entityId:id,action:'received',detail:`${src.name}: received ${fmt(amount)} on ${date}`});
+  return b.commit();
+}
+export function unmarkReceived(hid,user,r,reason){
+  const b=writeBatch(db);
+  b.update(dref(hid,'incomeReceipts',r.id),{deleted:true});
+  logH(b,hid,user,{entity:'income',entityId:r.id,action:'delete',detail:`Removed received income ${r.label}: ${fmt(r.amount)} (${r.date})`,reason});
+  return b.commit();
+}
+export function addOneOff(hid,user,period,v){
+  const id=`one-${crypto.randomUUID().slice(0,8)}`,b=writeBatch(db);
+  b.set(dref(hid,'incomeReceipts',id),{periodId:period.id,sourceId:null,label:v.label,amount:v.amount,date:v.date,by:user.uid,byName:user.displayName||'',deleted:false,at:serverTimestamp()});
+  logH(b,hid,user,{entity:'income',entityId:id,action:'one-off',detail:`One-off income "${v.label}": ${fmt(v.amount)} on ${v.date}`});
+  return b.commit();
+}
+
+// ---------- Phase 1b: shopping (F-50 to F-54, F-57) ----------
+export function createMonthList(hid,user,period,tpl){
+  const lid=listIdFor(period.id),b=writeBatch(db);
+  b.set(dref(hid,'lists',lid),{name:`Monthly essentials ${period.label}`,periodId:period.id,createdBy:user.uid,createdAt:serverTimestamp()});
+  itemsFromTemplate(tpl).forEach(it=>b.set(dref(hid,'lists',lid,'items',`t-${it.templateId}`),it));
+  return b.commit();
+}
+export const saveItem=(hid,lid,id,v)=>setDoc(dref(hid,'lists',lid,'items',id||`i-${crypto.randomUUID().slice(0,8)}`),{...v,...(id?{}:{done:false,actual:0,removed:false,order:Date.now()})},{merge:true});
+export const removeItem=(hid,lid,id)=>updateDoc(dref(hid,'lists',lid,'items',id),{removed:true});
+export const saveTemplateItem=(hid,id,v)=>setDoc(dref(hid,'templateItems',id||`tpl-${crypto.randomUUID().slice(0,8)}`),v,{merge:true});
+export const removeTemplateItem=(hid,id)=>writeBatch(db).delete(dref(hid,'templateItems',id)).commit();
+// Tick = ask for the actual price, then ONE expense with a fixed id (shop-<item>) is created, or revived if the item was unticked before.
+// The expense rule (rev must go up by exactly 1) makes a second phone's simultaneous tick fail instead of double counting.
+export function tickItem(hid,user,startDay,lid,item,exp,{price,method,store,date,template}){
+  const tag=TAGS[item.tag||'essentials'],p=periodFor(date,startDay),eid=itemExpenseId(item.id),b=writeBatch(db);
+  const x={amount:price,categoryId:tag.categoryId,subId:tag.subId,date,periodId:p.id,note:item.name,merchant:store||item.store||'',method};
+  let rev=0;
+  if(exp){rev=(exp.rev||0)+1;b.update(dref(hid,'expenses',eid),{...x,deleted:false,deletedAt:null,deletedBy:null,rev});}
+  else b.set(dref(hid,'expenses',eid),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp(),shopItem:item.id,listId:lid});
+  bump(b,hid,x,1);
+  b.update(dref(hid,'lists',lid,'items',item.id),{done:true,actual:price,store:x.merchant,lastPrice:price,doneBy:user.uid,doneAt:serverTimestamp()});
+  if(template)b.update(dref(hid,'templateItems',template.id),{lastPrice:price});
+  return b.commit();
+}
+export function untickItem(hid,user,lid,item,exp){
+  const b=writeBatch(db);
+  if(exp&&!exp.deleted){
+    b.update(dref(hid,'expenses',exp.id),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(exp.rev||0)+1});
+    bump(b,hid,exp,-1);
+    logH(b,hid,user,{entity:'expense',entityId:exp.id,action:'delete',old:{amount:exp.amount,categoryId:exp.categoryId,date:exp.date,note:exp.note||''},reason:'Shopping item unticked'});
+  }
+  b.update(dref(hid,'lists',lid,'items',item.id),{done:false});
+  return b.commit();
+}
+
+// ---------- Phase 1b: pawn watch (F-113, F-115, F-117) ----------
+export function savePawn(hid,user,pawn,v){
+  const id=pawn?.id||`pawn-${crypto.randomUUID().slice(0,8)}`,b=writeBatch(db);
+  b.set(dref(hid,'pawns',id),{shop:v.shop,ticket:v.ticket,item:v.item,principal:v.principal,rate:v.rate,ratePeriod:v.ratePeriod,pawnDate:v.pawnDate,termMonths:v.termMonths,renewalDate:v.renewalDate,termStart:pawn?.termStart||v.pawnDate,status:pawn?.status||'active',note:v.note||''},{merge:true});
+  logH(b,hid,user,{entity:'pawn',entityId:id,action:pawn?'edit':'add',detail:pawn?`Edited pawn loan ${v.ticket||v.item}`:`Added pawn loan ${v.ticket||v.item}: ${fmt(v.principal)}, renews ${v.renewalDate}`});
+  return b.commit();
+}
+export function renewPawn(hid,user,startDay,pawn,{interest,date,newDate,note,record,method}){
+  const rid=renewalId(pawn.id,pawn.renewalDate),b=writeBatch(db),eid=record&&interest>0?`renew-${rid}`:null;
+  b.set(dref(hid,'pawns',pawn.id,'renewals',rid),{pawnId:pawn.id,renewedOn:date,interestPaid:interest,oldDate:pawn.renewalDate,newDate,principal:pawn.principal,by:user.uid,byName:user.displayName||'',at:serverTimestamp(),note:note||'',expenseId:eid});
+  b.update(dref(hid,'pawns',pawn.id),{renewalDate:newDate,termStart:date});
+  if(eid){const p=periodFor(date,startDay),x={amount:interest,categoryId:'debt',subId:null,date,periodId:p.id,note:`Pawn renewal interest · ${pawn.ticket||pawn.item}`,merchant:pawn.shop||'',method};
+    b.set(dref(hid,'expenses',eid),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});bump(b,hid,x,1);}
+  logH(b,hid,user,{entity:'pawn',entityId:pawn.id,action:'renew',detail:`Renewed ${pawn.ticket||pawn.item}: interest ${fmt(interest)}, principal unchanged ${fmt(pawn.principal)}, next renewal ${newDate}`});
+  return b.commit();
+}
+export function redeemPawn(hid,user,pawn,date){
+  const b=writeBatch(db);
+  b.update(dref(hid,'pawns',pawn.id),{status:'redeemed',redeemedOn:date});
+  logH(b,hid,user,{entity:'pawn',entityId:pawn.id,action:'redeem',detail:`Redeemed ${pawn.ticket||pawn.item} on ${date}`});
+  return b.commit();
+}
+
+// ---------- Phase 1b: backup, restore, export (F-92, F-93, F-162, F-182, F-184, F-198) ----------
+// Reads everything from the server (not the cache) so a backup reflects what is really stored.
+export async function collectAll(hid){
+  const get=async(...p)=>(await getDocsFromServer(collection(db,'households',hid,...p))).docs.map(d=>({id:d.id,...d.data()}));
+  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods'];
+  const [hs,...rest]=await Promise.all([getDocFromServer(doc(db,'households',hid)),...names.map(n=>get(n))]);
+  const d=Object.fromEntries(names.map((n,i)=>[n,rest[i]]));
+  const [items,sums,rens]=await Promise.all([
+    Promise.all(d.lists.map(async l=>(await get('lists',l.id,'items')).map(x=>({...x,listId:l.id})))),
+    Promise.all(d.periods.map(async p=>(await get('periods',p.id,'summaries')).map(x=>({...x,periodId:p.id})))),
+    Promise.all(d.pawns.map(async p=>(await get('pawns',p.id,'renewals')).map(x=>({...x,pawnId:p.id}))))]);
+  const {inviteCode,...household}=hs.data();
+  return ser({household:{id:hid,...household},...d,listItems:items.flat(),summaries:sums.flat(),renewals:rens.flat()});
+}
+export function recordBackup(hid,user,rec){
+  const b=writeBatch(db),id=crypto.randomUUID();
+  b.set(dref(hid,'backups',id),{at:serverTimestamp(),by:user.uid,...rec});
+  b.update(hh(hid),rec.verified?{lastVerifiedBackup:Date.now(),lastBackupError:null}:{lastBackupError:{at:Date.now(),reason:rec.error||'Unknown'}});
+  return b.commit();
+}
+// Restore always goes into a NEW household (nothing is replaced or merged), hidden until complete. History keeps who did what in `origBy`.
+export async function restoreHousehold(user,data,onProgress=()=>{}){
+  const nid=crypto.randomUUID(),mk=Timestamp.fromMillis.bind(Timestamp),R=x=>revive(x,mk),ops=[];
+  const {id:oldId,inviteCode,members,restoring,...hdoc}=R(data.household||{});
+  const put=(path,id,v)=>ops.push([doc(db,'households',nid,...path,id),v]);
+  const strip=({id,...v})=>v;
+  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
+  for(const x of data.listItems||[])ops.push([doc(db,'households',nid,'lists',x.listId,'items',x.id),(({id,listId,...v})=>v)(R(x))]);
+  for(const x of data.summaries||[])ops.push([doc(db,'households',nid,'periods',x.periodId,'summaries',x.id),(({id,periodId,...v})=>v)(R(x))]);
+  for(const x of data.renewals||[])ops.push([doc(db,'households',nid,'pawns',x.pawnId,'renewals',x.id),(({id,pawnId,...v})=>v)(R(x))]);
+  for(const x of data.history||[]){const v=strip(R(x));put(['history'],x.id,{...v,origBy:v.by||null,by:user.uid,restored:true});}
+  for(const x of data.users||[])put(['users'],x.id,strip(R(x)));
+  ops.push([doc(db,'households',nid,'users',user.uid),{name:user.displayName||'',email:user.email||''}]);
+  let first=writeBatch(db);
+  first.set(doc(db,'households',nid),{...hdoc,members:[user.uid],restoring:true,restoredFrom:oldId||null,restoredAt:serverTimestamp(),createdAt:serverTimestamp()});
+  await first.commit();
+  for(let i=0;i<ops.length;i+=400){const b=writeBatch(db);ops.slice(i,i+400).forEach(([r,v])=>b.set(r,v));await b.commit();onProgress(Math.min(ops.length,i+400),ops.length);}
+  const last=writeBatch(db);last.update(doc(db,'households',nid),{restoring:false,inviteCode:null});await last.commit();
+  return nid;
+}
+export async function loadExpense(hid,id){const s=await getDoc(dref(hid,'expenses',id));return s.exists()?{id:s.id,...s.data()}:null;}
