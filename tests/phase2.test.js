@@ -255,6 +255,23 @@ describe('Phase 3a: debts and payments (F-110 to F-114, F-120, F-121)',()=>{
   it('a total below what is already paid is rejected',async()=>{
     await pay();await expect(D3.saveDebt(H,user,{id:'d1',...st('debts/d1')},{name:'x',type:'open',total:14999,openingPaid:10000})).rejects.toThrow(/already paid/);
     expect(st('debts/d1').total).toBe(50000);});
+  it('part payment lowers pawn interest from its date; redeem closes the loan and void reopens it',async()=>{
+    const PW=await import('../src/lib/pawn.js');
+    S.store['households/h/pawns/w2']={item:'Ring',principal:100000,rate:1,ratePeriod:'month',pawnDate:'2026-01-01',renewalDate:'2027-01-01',status:'active'};
+    const w=()=>st('pawns/w2'),go=o=>D3.payDebt(H,user,25,{kind:'pawn',targetId:'w2',method:'Cash',...o});
+    await go({id:'a',date:'2026-07-02',amount:52000,principal:50000,interest:2000});
+    const to=PW.interestFor({...w(),principal:100000},182)+PW.interestFor(w(),183);
+    expect(PW.expectedRenewalInterest(w())).toBe(to-2000);
+    await expect(go({id:'b',date:'2026-12-10',amount:1000,principal:1000,redeem:true})).rejects.toThrow(/whole principal/);
+    await go({id:'c',date:'2026-12-10',amount:55000,principal:50000,interest:5000,redeem:true});
+    expect(w()).toMatchObject({status:'redeemed',principal:0,redeemedOn:'2026-12-10'});
+    await expect(D3.voidDebtPayment(H,user,{id:'dp-a',...st('debtPayments/dp-a')},'x')).rejects.toThrow(/redemption/);
+    await D3.voidDebtPayment(H,user,{id:'dp-c',...st('debtPayments/dp-c')},'x');
+    expect(w()).toMatchObject({status:'active',principal:50000});expect(Object.keys(w().pays)).toEqual(['dp-a']);});
+  it('a shop quote replaces the estimate until the principal changes',async()=>{
+    const PW=await import('../src/lib/pawn.js');
+    const p={principal:1000,rate:0,pawnDate:'2026-01-01',renewalDate:'2027-01-01',quote:{amount:1234,date:'2026-12-01',principal:1000}};
+    expect(PW.redemptionAmount(p,'2026-12-10')).toBe(1234);expect(PW.redemptionAmount({...p,principal:900},'2026-12-10')).toBe(900);});
   it('payments are included in a ledger rebuild and match the summary',()=>{
     const ex=[{id:'debtpay-p1',amount:6000,categoryId:'debt',subId:'d1'}];expect(rebuild(ex).debt).toEqual({used:6000,count:1,subs:{d1:6000}});});
   it('pace, projection, interest saved, overview and priority',()=>{

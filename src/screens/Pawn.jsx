@@ -2,13 +2,14 @@ import React,{useEffect,useState} from 'react';
 import {collection,onSnapshot,orderBy,query} from 'firebase/firestore';
 import {db} from '../firebase';
 import {savePawn,renewPawn,redeemPawn} from '../data';
+import {payDebt,saveQuote} from '../data3';
 import {fmt} from '../lib/money';import {addMonths} from '../lib/dates';
-import {pawnStatus,accruedInterest,expectedRenewalInterest,defaultNextRenewal,buildIcs,pawnEvents} from '../lib/pawn';
+import {pawnStatus,accruedInterest,unpaidInterest,liveQuote,redemptionAmount,expectedRenewalInterest,defaultNextRenewal,buildIcs,pawnEvents} from '../lib/pawn';
 import {saveFile} from '../lib/files';
 import {Sheet,Seg,fire,whole,digits} from './ui';
 
 // F-113 record, F-115 renew (principal unchanged, new date, history), F-117 status, F-199 calendar file.
-export default function Pawn({hid,user,startDay,today,pawns,methods}){
+export default function Pawn({hid,user,startDay,today,pawns,methods,accounts=[]}){
   const [sheet,setSheet]=useState(null);
   const act=pawns.filter(p=>p.status!=='redeemed'),old=pawns.filter(p=>p.status==='redeemed');
   return <>
@@ -16,16 +17,17 @@ export default function Pawn({hid,user,startDay,today,pawns,methods}){
     {act.length>0&&<button className="ghost" onClick={()=>saveFile('family-budget-pawn-reminders.ics',buildIcs(pawnEvents(act)),'text/calendar')}>Download calendar file (.ics)</button>}
     {act.length>0&&<p className="mu">Alarms are set 30, 14, 7 and 1 days before. After you renew, download the file again and import it; the same event updates instead of duplicating.</p>}
     {act.length===0&&<div className="card"><p className="mu">No active pawn loans recorded.</p></div>}
-    {act.map(p=><Card key={p.id} p={p} today={today} hid={hid} setSheet={setSheet}/>)}
+    {act.map(p=><Card key={p.id} p={p} today={today} hid={hid} user={user} setSheet={setSheet}/>)}
     <button onClick={()=>setSheet({t:'edit'})}>+ Add pawn loan</button>
     {old.length>0&&<details className="card"><summary><b>Redeemed ({old.length})</b></summary>{old.map(p=><div key={p.id} className="row mu" style={{marginTop:6}}><span>{p.item} · {p.shop}</span><span>{p.redeemedOn||''}</span></div>)}</details>}
     {sheet?.t==='edit'&&<Edit p={sheet.p} today={today} onClose={()=>setSheet(null)} onSave={v=>{fire(savePawn(hid,user,sheet.p,v));setSheet(null);}}/>}
     {sheet?.t==='renew'&&<Renew p={sheet.p} today={today} methods={methods} onClose={()=>setSheet(null)} onSave={v=>{fire(renewPawn(hid,user,startDay,sheet.p,v));setSheet(null);}}/>}
-    {sheet?.t==='redeem'&&<Sheet title={`Redeem ${sheet.p.item}`} onClose={()=>setSheet(null)}><p className="mu">Marks the loan as paid off and the item returned. Its history stays visible. Record the payment itself as an expense in Debt repayment.</p>
-      <button onClick={()=>{fire(redeemPawn(hid,user,sheet.p,today));setSheet(null);}}>Mark redeemed</button></Sheet>}
+    {sheet?.t==='redeem'&&<Redeem p={sheet.p} today={today} methods={methods} accounts={accounts} onClose={()=>setSheet(null)}
+      onMark={()=>{fire(redeemPawn(hid,user,sheet.p,today));setSheet(null);}}
+      onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await payDebt(hid,user,startDay,{...v,id:sheet.id,kind:'pawn',targetId:sheet.p.id,redeem:true});setSheet(null);}catch(e){alert(e.message);}}}/>}
   </>;
 }
-function Card({p,today,hid,setSheet}){
+function Card({p,today,hid,user,setSheet}){
   const s=pawnStatus(p,today),[open,setOpen]=useState(false);
   const col=s.state==='overdue'?'var(--over)':s.state==='soon'?'var(--warn)':'var(--ok)';
   return <div className="card" style={{borderColor:s.state==='ok'?undefined:col}}>
@@ -36,9 +38,12 @@ function Card({p,today,hid,setSheet}){
     <div className="row"><span>Next renewal</span><b>{p.renewalDate}</b></div>
     <div className="row mu"><span>Interest to date (estimate)</span><span>{fmt(accruedInterest(p,today))}</span></div>
     <div className="row mu"><span>Expected at renewal (estimate)</span><span>{fmt(expectedRenewalInterest(p))}</span></div>
+    <div className="row mu"><span>Unpaid interest today</span><span>{fmt(unpaidInterest(p,today))}</span></div>
+    <div className="row"><span>To redeem today{liveQuote(p)?` (shop quote, ${p.quote.date})`:' (estimate)'}</span><b>{fmt(redemptionAmount(p,today))}</b></div>
     <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}}>
+      <button className="ghost sm" onClick={()=>{const n=whole(prompt('Amount the pawn shop quotes to redeem (Rs.)'));if(n>0)fire(saveQuote(hid,user,p,n,today));}}>Shop quote</button>
       <button className="sm" onClick={()=>setSheet({t:'renew',p})}>Renew</button>
-      <button className="ghost sm" onClick={()=>setSheet({t:'redeem',p})}>Redeem</button>
+      <button className="ghost sm" onClick={()=>setSheet({t:'redeem',p,id:crypto.randomUUID()})}>Redeem</button>
       <button className="ghost sm" onClick={()=>setSheet({t:'edit',p})}>Edit</button>
       <button className="ghost sm" onClick={()=>setOpen(!open)}>{open?'Hide history':'History'}</button></div>
     {open&&<History hid={hid} p={p}/>}</div>;
@@ -47,6 +52,21 @@ function History({hid,p}){
   const [r,setR]=useState(null);
   useEffect(()=>onSnapshot(query(collection(db,'households',hid,'pawns',p.id,'renewals'),orderBy('at','desc')),s=>setR(s.docs.map(d=>({id:d.id,...d.data()})))),[hid,p.id]);
   return <div style={{marginTop:8}}>{r===null?<span className="mu">Loading…</span>:r.length===0?<span className="mu">No renewals yet.</span>:r.map(x=><div key={x.id} className="mu" style={{marginTop:4}}>{x.renewedOn}: interest {fmt(x.interestPaid)} · {x.oldDate} → {x.newDate} · {x.byName||'—'}{x.note?` · ${x.note}`:''}</div>)}</div>;
+}
+// F-119: pay principal plus interest, get the item back; one step records the expense and closes the loan.
+function Redeem({p,today,methods,accounts,onSave,onMark,onClose}){
+  const [int,setInt]=useState(String(Math.max(0,redemptionAmount(p,today)-(p.principal||0)))),[fee,setFee]=useState(''),[date,setDate]=useState(today),[m,setM]=useState(methods[0]),[acc,setAcc]=useState('');
+  const principal=p.principal||0,interest=whole(int),fees=whole(fee),amount=principal+interest+fees;
+  return <Sheet title={`Redeem ${p.item}`} onClose={onClose}>
+    <div className="row"><span>Principal</span><b>{fmt(principal)}</b></div>
+    <label className="mu">Interest (use the shop's figure)<input inputMode="numeric" value={int} onChange={e=>setInt(digits(e.target.value))}/></label>
+    <label className="mu">Fees<input inputMode="numeric" value={fee} onChange={e=>setFee(digits(e.target.value))}/></label>
+    <div className="row"><span>Total to pay</span><b>{fmt(amount)}</b></div>
+    <input type="date" aria-label="Date" value={date} onChange={e=>setDate(e.target.value)}/>
+    <select aria-label="Payment method" value={m} onChange={e=>setM(e.target.value)}>{methods.map(x=><option key={x}>{x}</option>)}</select>
+    {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Paid from account (optional)</option>{accounts.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+    {amount>0?<button disabled={!date} onClick={()=>onSave({date,amount,principal,interest,fees,method:m,accountId:acc||null})}>Pay and redeem</button>
+      :<button onClick={onMark}>Mark redeemed</button>}</Sheet>;
 }
 function Edit({p,today,onSave,onClose}){
   const [shop,setShop]=useState(p?.shop||''),[ticket,setTicket]=useState(p?.ticket||''),[item,setItem]=useState(p?.item||''),[pr,setPr]=useState(String(p?.principal??'')),[rate,setRate]=useState(String(p?.rate??'')),[rp,setRp]=useState(p?.ratePeriod||'month'),

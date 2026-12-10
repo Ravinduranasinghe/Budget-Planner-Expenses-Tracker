@@ -115,7 +115,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   if(view==='split')return <main>{head}<Split hid={hh.id} user={user} startDay={startDay} today={today} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} onDone={()=>setView('home')}/></main>;
   if(view==='income')return <main>{head}<Income hid={hh.id} user={user} period={p} summary={inc} users={users} today={today}/></main>;
   if(view==='shop')return <main>{head}<Shop hid={hh.id} user={user} startDay={startDay} today={today} period={p} list={list} items={listItems} template={tpl} expMap={expMap} sums={sums} cats={allCats} methods={methods}/></main>;
-  if(view==='pawn')return <main>{head}<Pawn hid={hh.id} user={user} startDay={startDay} today={today} pawns={pawns} methods={methods}/></main>;
+  if(view==='pawn')return <main>{head}<Pawn hid={hh.id} user={user} startDay={startDay} today={today} pawns={pawns} methods={methods} accounts={accounts.filter(a=>!a.archived)}/></main>;
   if(view==='backup')return <main>{head}<Backup hid={hh.id} user={user} H={H} households={households} onSwitched={onSwitched}/></main>;
   if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={income} pid={p.id}/></main>;
   if(view==='inbox')return <main>{head}<Inbox notes={notes} prefs={me.prefs} onPrefs={pr=>savePrefs(hh.id,user.uid,pr)} onSeen={()=>markSeen(hh.id,user.uid)}/></main>;

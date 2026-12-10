@@ -9,8 +9,15 @@ export function pawnStatus(p,today){
 // 6.1: principal x annual rate x days / 365 (monthly rate x 12), whole rupees.
 export const annualRate=p=>(p.rate||0)/100*(p.ratePeriod==='month'?12:1);
 export const interestFor=(p,days)=>Math.round((p.principal||0)*annualRate(p)*Math.max(0,days)/365);
-export const accruedInterest=(p,today)=>interestFor(p,diffDays(today,p.termStart||p.pawnDate));
-export const expectedRenewalInterest=p=>interestFor(p,diffDays(p.renewalDate,p.termStart||p.pawnDate));
+// 6.5 rule 5: a part payment of principal lowers interest from its date only. `p.pays` holds the payments made on this loan.
+const termStart=p=>p.termStart||p.pawnDate;
+const thisTerm=p=>Object.values(p.pays||{}).filter(x=>x.date>termStart(p));
+export const accruedInterest=(p,today)=>thisTerm(p).reduce((s,x)=>s+interestFor({...p,principal:x.principal},diffDays(x.date<today?x.date:today,termStart(p))),interestFor(p,diffDays(today,termStart(p))));
+export const unpaidInterest=(p,today)=>Math.max(0,accruedInterest(p,today)-thisTerm(p).reduce((s,x)=>s+x.interest,0));
+export const expectedRenewalInterest=p=>unpaidInterest(p,p.renewalDate);
+// F-116: the shop's quoted redemption figure counts until the next renewal or principal change.
+export const liveQuote=p=>p.quote&&p.quote.date>=termStart(p)&&p.quote.principal===p.principal?p.quote:null;
+export const redemptionAmount=(p,today)=>liveQuote(p)?.amount??(p.principal||0)+unpaidInterest(p,today);
 export const defaultNextRenewal=p=>addMonths(p.renewalDate,p.termMonths||12);
 export const renewalId=(pawnId,oldDate)=>`${pawnId}_${oldDate}`;
 export const dueSoon=(pawns,today)=>pawns.map(p=>({p,...pawnStatus(p,today)})).filter(x=>x.state==='soon'||x.state==='overdue').sort((a,b)=>a.days-b.days);
