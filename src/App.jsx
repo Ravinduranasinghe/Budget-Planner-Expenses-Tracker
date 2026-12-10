@@ -96,7 +96,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   const alerts=unreadCount(notes);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id]),pendC=pendingTotal(contribRows);
-  const subName=(cid,sid)=>allCats.find(c=>c.id===cid)?.subs?.find(s=>s.id===sid)?.name||sid;
+  const subName=(cid,sid)=>allCats.find(c=>c.id===cid)?.subs?.find(s=>s.id===sid)?.name||debts.find(d=>d.id===sid)?.name||pawns.find(w=>w.id===sid)?.item||sid;
   const methods=H.methods?.length?H.methods:METHODS,recent=useMemo(()=>recentCategories(exps),[exps]);
   const shown=filterExpenses(exps,f).filter(x=>!q||`${x.note} ${x.merchant} ${name(x.categoryId)} ${x.method} ${x.amount}`.toLowerCase().includes(q.toLowerCase()));
   const liveEdit=modal?.t==='edit'?exps.find(e=>e.id===modal.x.id):null,changed=!!liveEdit&&(liveEdit.rev||0)!==(modal.x.rev||0);
@@ -109,7 +109,7 @@ function Home({user,hh,onSignOut,onSwitched}){
 
   const expMap=Object.fromEntries(exps.map(e=>[e.id,e]));
   if(view==='more')return <main>{head}<More onGo={setView} badge={{backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0}}/></main>;
-  if(view==='debts')return <main>{head}<Debts hid={hh.id} user={user} startDay={startDay} today={today} debts={debts} pawns={pawns} payments={debtPays} methods={methods}/></main>;
+  if(view==='debts')return <main>{head}<Debts hid={hh.id} user={user} startDay={startDay} today={today} debts={debts} pawns={pawns} payments={debtPays} methods={methods} accounts={accounts.filter(a=>!a.archived)}/></main>;
   if(view==='funds')return <main>{head}<Funds hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} funds={funds} contribs={contribs} ledgers={ledgers} accounts={accounts} methods={methods}/></main>;
   if(view==='accounts')return <main>{head}<Accounts hid={hh.id} user={user} today={today} H={H} accounts={accounts} funds={funds} recs={recs}/></main>;
   if(view==='split')return <main>{head}<Split hid={hh.id} user={user} startDay={startDay} today={today} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} onDone={()=>setView('home')}/></main>;

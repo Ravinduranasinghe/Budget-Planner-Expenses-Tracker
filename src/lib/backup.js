@@ -37,7 +37,7 @@ export const toCsv=(rows,cols)=>{const h=c=>Array.isArray(c)?c[0]:c,g=(r,c)=>Arr
   return [cols.map(h).join(','),...rows.map(r=>cols.map(c=>cell(g(r,c))).join(','))].join('\r\n')+'\r\n';};
 const ms=t=>t&&t._t?new Date(t._t).toISOString():'';
 export function csvFiles(d){
-  const cat=Object.fromEntries((d.categories||[]).map(c=>[c.id,c])),catName=id=>cat[id]?.name||id,subName=(cid,sid)=>cat[cid]?.subs?.find(s=>s.id===sid)?.name||sid||'';
+  const cat=Object.fromEntries((d.categories||[]).map(c=>[c.id,c])),catName=id=>cat[id]?.name||id,subName=(cid,sid)=>cat[cid]?.subs?.find(s=>s.id===sid)?.name||d.debts?.find(x=>x.id===sid)?.name||d.pawns?.find(x=>x.id===sid)?.item||sid||'';
   return {
     'expenses.csv':toCsv(d.expenses||[],['date','amount',['category',r=>catName(r.categoryId)],['sub_category',r=>subName(r.categoryId,r.subId)],'method',['paid_by',r=>r.paidByName],'note','merchant',['deleted',r=>r.deleted?'yes':''],['opening',r=>r.opening?'yes':''],['period',r=>r.periodId],'id']),
     'income.csv':toCsv(d.incomeReceipts||[],['date','amount','label',['source',r=>r.sourceId||'one-off'],['period',r=>r.periodId],['by',r=>r.byName],['deleted',r=>r.deleted?'yes':''],'id']),

@@ -248,6 +248,13 @@ describe('Phase 3a: debts and payments (F-110 to F-114, F-120, F-121)',()=>{
     expect(st('pawns/w1')).toMatchObject({principal:75000,principalPaid:25000,interestPaid:5000});
     await expect(D3.payDebt(H,user,25,{id:'q2',kind:'pawn',targetId:'w1',date:'2026-12-09',amount:80000,principal:80000,method:'Cash'})).rejects.toThrow(/75000/);
     await D3.voidDebtPayment(H,user,{id:'dp-q1',...st('debtPayments/dp-q1')},'typo');expect(st('pawns/w1')).toMatchObject({principal:100000,principalPaid:0,interestPaid:0});});
+  it('the paying account falls by the full payment and void returns it',async()=>{
+    S.store['households/h/accounts/a1']={balance:20000};
+    await pay({amount:6000,principal:5000,interest:1000,accountId:'a1'});expect(st('accounts/a1').balance).toBe(14000);
+    await D3.voidDebtPayment(H,user,{id:'dp-p1',...st('debtPayments/dp-p1')},'typo');expect(st('accounts/a1').balance).toBe(20000);});
+  it('a total below what is already paid is rejected',async()=>{
+    await pay();await expect(D3.saveDebt(H,user,{id:'d1',...st('debts/d1')},{name:'x',type:'open',total:14999,openingPaid:10000})).rejects.toThrow(/already paid/);
+    expect(st('debts/d1').total).toBe(50000);});
   it('payments are included in a ledger rebuild and match the summary',()=>{
     const ex=[{id:'debtpay-p1',amount:6000,categoryId:'debt',subId:'d1'}];expect(rebuild(ex).debt).toEqual({used:6000,count:1,subs:{d1:6000}});});
   it('pace, projection, interest saved, overview and priority',()=>{
