@@ -16,7 +16,7 @@ vi.mock('firebase/firestore',()=>{
   const runTransaction=async(db,fn)=>{const ops=[];const tx={get:async ref=>({exists:()=>!!S.store[ref.path],data:()=>S.store[ref.path]}),...rec(ops)};await fn(tx);apply(ops);};
   return {doc,collection,writeBatch,runTransaction,increment:n=>({__inc:n}),serverTimestamp:()=>'TS',arrayUnion:x=>x,setDoc:vi.fn(),updateDoc:vi.fn(),getDocs:vi.fn(),getDocsFromServer:vi.fn(),getDocFromServer:vi.fn(),getDoc:vi.fn(),query:vi.fn(),limit:vi.fn(),where:vi.fn(),Timestamp:{fromMillis:x=>x}};
 });
-import * as F from '../src/lib/funds.js';import * as D from '../src/data2.js';import * as D1 from '../src/data.js';import {rebuild,diffSummaries} from '../src/lib/calc.js';
+import * as DB from '../src/lib/debt.js';import * as D3 from '../src/data3.js';import * as F from '../src/lib/funds.js';import * as D from '../src/data2.js';import * as D1 from '../src/data.js';import {rebuild,diffSummaries} from '../src/lib/calc.js';
 const user={uid:'u1',displayName:'Me'},H='h',P='2026-11-25',st=p=>S.store[`households/h/${p}`];
 const led=fid=>Object.entries(S.store).filter(([k])=>k.startsWith(`households/h/funds/${fid}/ledger/`)).map(([k,v])=>({id:k.split('/').pop(),...v}));
 beforeEach(()=>{S.store={};S.n=0;});
@@ -216,4 +216,46 @@ describe('restore keeps Phase 2 records and satisfies the append-only rules',()=
     expect(g('funds/bike')).toMatchObject({balance:900});expect(g('funds/bike/ledger/opening')).toMatchObject({amount:900,by:'u1',origBy:'b',restored:true});expect('fundId' in g('funds/bike/ledger/opening')).toBe(false);
     expect(g('reconciliations/r1')).toMatchObject({by:'u1',origBy:'b'});expect(g('refunds/f1')).toMatchObject({by:'u1',origBy:'b',amount:5});
     expect(g('accounts/a1')).toEqual({balance:5});expect(g('contributions/c1').status).toBe('transferred');expect(g('accountMoves/m1').amount).toBe(1);});
+});
+
+describe('Phase 3a: debts and payments (F-110 to F-114, F-120, F-121)',()=>{
+  const pay=(o={})=>D3.payDebt(H,user,25,{id:'p1',targetId:'d1',date:'2026-12-09',amount:5000,principal:5000,method:'Cash',...o});
+  beforeEach(async()=>{await D3.saveDebt(H,user,null,{name:'Loan from uncle',type:'open',total:50000,openingPaid:10000,startDate:'2026-12-01'});
+    const id=Object.keys(S.store).find(k=>k.includes('/debts/')).split('/').pop();S.store['households/h/debts/d1']=S.store[`households/h/debts/${id}`];delete S.store[`households/h/debts/${id}`];});
+  it('allocation parts must add up; only principal reduces the balance',()=>{
+    expect(DB.allocationCheck(1000,{principal:700,interest:200,fees:100}).ok).toBe(true);expect(DB.allocationCheck(1000,{principal:700})).toMatchObject({ok:false,diff:300});
+    expect(DB.allocationCheck(1000,{principal:900,interest:200}).msg).toMatch(/exceed/);
+    const d={total:50000,openingPaid:10000,paid:5000};expect([DB.paidOf(d),DB.remainingOf(d),DB.progressOf(d)]).toEqual([15000,35000,0.3]);
+    expect(DB.remainingOf({paid:5})).toBeNull();expect(DB.progressOf({paid:5})).toBeNull();});
+  it('one payment creates the payment, the Debt repayment expense, the summary and the balance together',async()=>{
+    await pay({amount:6000,principal:5000,interest:600,fees:400});
+    expect(st('debts/d1')).toMatchObject({paid:5000,interestPaid:600,feesPaid:400});expect(st('debtPayments/dp-p1')).toMatchObject({amount:6000,principal:5000,voided:false,expenseId:'debtpay-p1'});
+    expect(st('expenses/debtpay-p1')).toMatchObject({amount:6000,categoryId:'debt',subId:'d1',periodId:P,debtPayment:true});
+    expect(st(`periods/${P}/summaries/debt`)).toMatchObject({used:6000,count:1,subs:{d1:6000}});});
+  it('bad allocation, too much principal, a repeated id or a closed debt save nothing',async()=>{
+    const before=JSON.stringify(S.store);
+    await expect(pay({amount:6000,principal:5000})).rejects.toThrow(/still to allocate/);await expect(pay({amount:40001,principal:40001})).rejects.toThrow(/40000/);
+    expect(JSON.stringify(S.store)).toBe(before);await pay();await expect(pay()).rejects.toThrow(/already/);
+    await D3.setDebtStatus(H,user,{id:'d1',name:'x'},'closed');await expect(pay({id:'p2'})).rejects.toThrow(/closed/);expect(st('debts/d1').paid).toBe(5000);});
+  it('voiding reverses the balance, expense and summary once, and needs a reason',async()=>{
+    await pay({amount:6000,principal:5000,interest:1000});const p={id:'dp-p1',...st('debtPayments/dp-p1')};
+    await expect(D3.voidDebtPayment(H,user,p,' ')).rejects.toThrow(/reason/);await D3.voidDebtPayment(H,user,p,'wrong debt');
+    expect(st('debts/d1')).toMatchObject({paid:0,interestPaid:0});expect(st('expenses/debtpay-p1').deleted).toBe(true);expect(st(`periods/${P}/summaries/debt`)).toMatchObject({used:0,count:0,subs:{d1:0}});
+    expect(st('debtPayments/dp-p1')).toMatchObject({voided:true,voidReason:'wrong debt'});await expect(D3.voidDebtPayment(H,user,p,'again')).rejects.toThrow(/already/);});
+  it('paying a pawn loan lowers its principal and adds to interest paid; void restores it',async()=>{
+    S.store['households/h/pawns/w1']={item:'Gold chain',shop:'Shop',principal:100000,status:'active'};
+    await D3.payDebt(H,user,25,{id:'q1',kind:'pawn',targetId:'w1',date:'2026-12-09',amount:30000,principal:25000,interest:4000,renewal:1000,method:'Cash'});
+    expect(st('pawns/w1')).toMatchObject({principal:75000,principalPaid:25000,interestPaid:5000});
+    await expect(D3.payDebt(H,user,25,{id:'q2',kind:'pawn',targetId:'w1',date:'2026-12-09',amount:80000,principal:80000,method:'Cash'})).rejects.toThrow(/75000/);
+    await D3.voidDebtPayment(H,user,{id:'dp-q1',...st('debtPayments/dp-q1')},'typo');expect(st('pawns/w1')).toMatchObject({principal:100000,principalPaid:0,interestPaid:0});});
+  it('payments are included in a ledger rebuild and match the summary',()=>{
+    const ex=[{id:'debtpay-p1',amount:6000,categoryId:'debt',subId:'d1'}];expect(rebuild(ex).debt).toEqual({used:6000,count:1,subs:{d1:6000}});});
+  it('pace, projection, interest saved, overview and priority',()=>{
+    const d={id:'d1',total:50000,openingPaid:0,paid:12000},pays=[{debtId:'d1',date:'2026-09-10',principal:6000},{debtId:'d1',date:'2026-11-10',principal:6000},{debtId:'d1',date:'2026-11-12',principal:9,voided:true}];
+    const pc=DB.pace(d,pays,'2026-12-10');expect(pc.avg).toBe(4000);expect(pc.months).toBe(10);expect(DB.monthsToClear(38000,4000)).toBe(10);expect(DB.monthsToClear(0,4000)).toBeNull();
+    const pawn={principal:100000,rate:2,ratePeriod:'month',renewalDate:'2027-03-10',status:'active',item:'Chain'};
+    expect(DB.interestSaved(pawn,50000,'2026-12-10')).toBe(Math.round(50000*0.24*90/365));expect(DB.interestSaved(pawn,999999,'2026-12-10')).toBe(Math.round(100000*0.24*90/365));
+    const ov=DB.overview([{total:50000,paid:12000,openingPaid:0},{paid:3000},{status:'closed',total:1,paid:1}],[{principal:90000,principalPaid:10000,interestPaid:7000,renewalDate:'2027-02-01',item:'A'},{status:'redeemed',principal:1,interestPaid:500}],);
+    expect(ov).toMatchObject({outstanding:128000,unknownTotals:1,paidSinceStart:25001,pawnInterest:7500});expect(ov.nextRenewals).toHaveLength(1);
+    expect(DB.priority([{id:'a',item:'A',rate:1,ratePeriod:'month',renewalDate:'2027-01-01'},{id:'b',item:'B',rate:20,ratePeriod:'year',renewalDate:'2027-01-01'}]).map(x=>x.id)).toEqual(['b','a']);});
 });
