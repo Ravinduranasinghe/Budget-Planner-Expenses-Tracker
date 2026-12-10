@@ -266,12 +266,13 @@ export function savePawn(hid,user,pawn,v){
   logH(b,hid,user,{entity:'pawn',entityId:id,action:pawn?'edit':'add',detail:pawn?`Edited pawn loan ${v.ticket||v.item}`:`Added pawn loan ${v.ticket||v.item}: ${fmt(v.principal)}, renews ${v.renewalDate}`});
   return b.commit();
 }
-export function renewPawn(hid,user,startDay,pawn,{interest,date,newDate,note,record,method}){
-  const rid=renewalId(pawn.id,pawn.renewalDate),b=writeBatch(db),eid=record&&interest>0?`renew-${rid}`:null;
-  b.set(dref(hid,'pawns',pawn.id,'renewals',rid),{pawnId:pawn.id,renewedOn:date,interestPaid:interest,oldDate:pawn.renewalDate,newDate,principal:pawn.principal,by:user.uid,byName:user.displayName||'',at:serverTimestamp(),note:note||'',expenseId:eid});
-  b.update(dref(hid,'pawns',pawn.id),{renewalDate:newDate,termStart:date,interestPaid:increment(interest||0)});
-  if(eid){const p=periodFor(date,startDay),x={amount:interest,categoryId:'debt',subId:null,date,periodId:p.id,note:`Pawn renewal interest · ${pawn.ticket||pawn.item}`,merchant:pawn.shop||'',method};
-    b.set(dref(hid,'expenses',eid),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});bump(b,hid,x,1);}
+export function renewPawn(hid,user,startDay,pawn,{interest,date,newDate,note,record,method,fromReserve=0,accountId=null}){
+  const rid=renewalId(pawn.id,pawn.renewalDate),b=writeBatch(db),cost=interest-fromReserve,eid=record&&cost>0?`renew-${rid}`:null;
+  b.set(dref(hid,'pawns',pawn.id,'renewals',rid),{pawnId:pawn.id,renewedOn:date,interestPaid:interest,oldDate:pawn.renewalDate,newDate,principal:pawn.principal,by:user.uid,byName:user.displayName||'',at:serverTimestamp(),note:note||'',expenseId:eid,fromReserve});
+  b.update(dref(hid,'pawns',pawn.id),{renewalDate:newDate,termStart:date,interestPaid:increment(interest||0),...(fromReserve?{reserve:increment(-fromReserve)}:{})});
+  acctBump(b,hid,accountId,-interest);
+  if(eid){const p=periodFor(date,startDay),x={amount:cost,categoryId:'debt',subId:null,date,periodId:p.id,note:`Pawn renewal interest · ${pawn.ticket||pawn.item}`,merchant:pawn.shop||'',method};
+    b.set(dref(hid,'expenses',eid),{...x,accountId,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});bump(b,hid,x,1);}
   logH(b,hid,user,{entity:'pawn',entityId:pawn.id,action:'renew',detail:`Renewed ${pawn.ticket||pawn.item}: interest ${fmt(interest)}, principal unchanged ${fmt(pawn.principal)}, next renewal ${newDate}`});
   return b.commit();
 }
