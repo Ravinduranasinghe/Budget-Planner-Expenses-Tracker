@@ -52,3 +52,23 @@ describe('F-181 expense revision guard',()=>{
   it('non-member cannot update even with a correct rev',async()=>{await assertFails(edit('z','e1',{amount:6,rev:1}));});
   it('create is unaffected',async()=>{await assertSucceeds(setDoc(doc(env.authenticatedContext('a').firestore(),'households/h1/expenses/new1'),{amount:1,rev:0}));});
 });
+
+describe('Phase 1b collections',()=>{
+  const A=()=>env.authenticatedContext('a').firestore(),Z=()=>env.authenticatedContext('z').firestore();
+  it('member can write income, template, list items and pawns; non-member cannot',async()=>{
+    for(const path of ['incomeSources/s1','incomeReceipts/r1','templateItems/t1','lists/l1','lists/l1/items/i1','pawns/p1']){
+      await assertSucceeds(setDoc(doc(A(),'households/h1/'+path),{x:1}));await assertFails(setDoc(doc(Z(),'households/h1/'+path),{x:1}));await assertFails(getDoc(doc(Z(),'households/h1/'+path)));}});
+  it('income receipts and pawns are never hard-deleted',async()=>{
+    await assertSucceeds(setDoc(doc(A(),'households/h1/incomeReceipts/r1'),{x:1}));await assertFails(deleteDoc(doc(A(),'households/h1/incomeReceipts/r1')));
+    await assertSucceeds(setDoc(doc(A(),'households/h1/pawns/p1'),{x:1}));await assertFails(deleteDoc(doc(A(),'households/h1/pawns/p1')));});
+  it('pawn renewal history is append-only (a second renewal with the same id is refused)',async()=>{
+    const r=doc(A(),'households/h1/pawns/p1/renewals/p1_2026-12-20');await assertSucceeds(setDoc(r,{interestPaid:5}));await assertFails(setDoc(r,{interestPaid:6}));await assertFails(deleteDoc(r));await assertFails(setDoc(doc(Z(),'households/h1/pawns/p1/renewals/zz'),{x:1}));});
+  it('backup records can be added and read but not changed',async()=>{
+    const b=doc(A(),'households/h1/backups/b1');await assertSucceeds(setDoc(b,{verified:true}));await assertSucceeds(getDoc(b));await assertFails(updateDoc(b,{verified:false}));await assertFails(deleteDoc(b));await assertFails(setDoc(doc(Z(),'households/h1/backups/b2'),{x:1}));});
+  it('a ticked shopping item cannot be created twice (fixed expense id + rev rule)',async()=>{
+    const e='households/h1/expenses/shop-i1';await assertSucceeds(setDoc(doc(A(),e),{amount:5,rev:0}));await assertFails(setDoc(doc(A(),e),{amount:5,rev:0}));await assertSucceeds(setDoc(doc(A(),e),{amount:5,rev:1,deleted:true}));});
+  it('restore: a user may create a household for themselves marked restoring, then fill and reveal it',async()=>{
+    const d=env.authenticatedContext('r').firestore(),b=writeBatch(d);b.set(doc(d,'households/new1'),{members:['r'],restoring:true});await assertSucceeds(b.commit());
+    await assertSucceeds(setDoc(doc(d,'households/new1/expenses/e1'),{amount:1,rev:3}));await assertSucceeds(updateDoc(doc(d,'households/new1'),{restoring:false}));
+    await assertFails(getDoc(doc(env.authenticatedContext('z').firestore(),'households/new1')));});
+});

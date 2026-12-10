@@ -1,0 +1,28 @@
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'firestore.rules', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/App.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/data.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/firebase.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/calc.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/notify.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/Add.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/Filters.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/Inbox.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/Settings.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/ui.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/styles.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/logic.test.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/rules.test.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/ui.test.jsx', LF will be replaced by CRLF the next time Git touches it
+ README.md             |  19 [32m++++++[m[31m-[m
+ firestore.rules       |  14 [32m+++++[m
+ package.json          |   2 [32m+[m[31m-[m
+ src/App.jsx           |  49 [32m++++++++++++[m[31m-----[m
+ src/data.js           | 144 [32m++++++++++++++++++++++++++++++++++++++++++++++++[m[31m--[m
+ src/firebase.js       |   2 [32m+[m
+ src/lib/notify.js     |  10 [32m+++[m[31m-[m
+ src/screens/Inbox.jsx |   2 [32m+[m[31m-[m
+ tests/logic.test.js   |   2 [32m+[m[31m-[m
+ tests/rules.test.js   |  20 [32m+++++++[m
+ 10 files changed, 241 insertions(+), 23 deletions(-)

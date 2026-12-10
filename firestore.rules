@@ -55,6 +55,20 @@ service cloud.firestore {
         allow read, write: if isMember(hid);
         match /summaries/{c} { allow read, write: if isMember(hid); }
       }
+      // Phase 1b
+      match /incomeSources/{id} { allow read, write: if isMember(hid); }
+      match /incomeReceipts/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
+      match /templateItems/{id} { allow read, write: if isMember(hid); }
+      match /lists/{lid} {
+        allow read, write: if isMember(hid);
+        match /items/{iid} { allow read, write: if isMember(hid); }
+      }
+      match /pawns/{pid} {
+        allow read, create, update: if isMember(hid); allow delete: if false;
+        // renewal history is append-only; the fixed id (pawn + old date) stops a double renewal
+        match /renewals/{rid} { allow read, create: if isMember(hid); allow update, delete: if false; }
+      }
+      match /backups/{id} { allow read, create: if isMember(hid); allow update, delete: if false; }
       // F-161 device list; F-163 per-user prefs live on users/{uid}
       match /devices/{id} { allow read, write: if isMember(hid); }
     }

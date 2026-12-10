@@ -34,7 +34,7 @@ describe('F-15 itemised vs not-yet-itemised',()=>{
 });
 describe('F-163 notifications',()=>{
   const cats=[{id:'a',name:'A',planned:100},{id:'b',name:'B',planned:100},{id:'c',name:'C',planned:100}];
-  const base={cats,sums:{a:50,b:80,c:120},planned:300,income:300,log:[],me:'u1',names:{u2:'Wife'},prefs:{},lastSeen:null,setup:{},pending:false,fmt,status};
+  const base={cats,sums:{a:50,b:80,c:120},planned:300,income:300,log:[],me:'u1',names:{u2:'Wife'},prefs:{},lastSeen:null,setup:{},pending:false,fmt,status,lastVerifiedBackup:Date.now()};
   it('lists watch and over alerts',()=>{const n=buildNotes(base).map(x=>x.id);expect(n).toEqual(['w-b','o-c']);});
   it('respects per-user preferences',()=>{expect(buildNotes({...base,prefs:{warn:false,over:false}})).toEqual([]);});
   it('flags allocation above income and skipped setup',()=>{const n=buildNotes({...base,planned:301,setup:{midMonth:'skipped'}}).map(x=>x.id);expect(n).toContain('alloc');expect(n).toContain('setup-mid');});

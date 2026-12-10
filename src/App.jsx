@@ -2,11 +2,12 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
 import {collection,doc,onSnapshot,query,orderBy,limit,where} from 'firebase/firestore';
 import {auth,db,provider} from './firebase';
-import {createHousehold,createInvite,joinHousehold,findHousehold,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,skipSetup} from './data';
+import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,skipSetup} from './data';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
 import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
+import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
-import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
+import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
   const [user,setUser]=useState(undefined),[hh,setHh]=useState(undefined),[err,setErr]=useState(''),[locked,setLocked]=useState(()=>hasPin());
@@ -17,7 +18,7 @@ export default function App(){
   if(user===undefined||(user&&hh===undefined))return <main><p>Loading…</p></main>;
   if(!user)return <main><h1>Family Budget</h1><div className="card"><p>Sign in with Google to continue.</p><button onClick={()=>signInWithPopup(auth,provider).catch(e=>setErr(e.message))}>Sign in with Google</button><p className="mu">{err}</p></div></main>;
   return <>{locked&&hasPin()&&<Lock onUnlock={()=>setLocked(false)} onForgot={()=>{clearPin();setLocked(false);out();}}/>}
-    {!hh?<Setup user={user} onDone={async()=>setHh(await findHousehold(user.uid))}/>:<Home user={user} hh={hh} onSignOut={out}/>}</>;
+    {!hh?<Setup user={user} onDone={async()=>setHh(await findHousehold(user.uid))}/>:<Home key={hh.id} user={user} hh={hh} onSignOut={out} onSwitched={async()=>setHh(await findHousehold(user.uid))}/>}</>;
 }
 
 function Setup({user,onDone}){
@@ -29,10 +30,11 @@ function Setup({user,onDone}){
     <p className="mu">{err}</p></main>;
 }
 
-const TITLES={home:'Budget',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'More'};
+const TITLES={home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export'};
+const TAB={plan:'more',history:'more',settings:'more',pawn:'more',backup:'more'};
 
-function Home({user,hh,onSignOut}){
-  const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]);
+function Home({user,hh,onSignOut,onSwitched}){
+  const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]),[sources,setSources]=useState([]),[receipts,setReceipts]=useState([]),[tpl,setTpl]=useState([]),[pawns,setPawns]=useState([]),[list,setList]=useState(null),[listItems,setListItems]=useState([]),[households,setHouseholds]=useState([]);
   const [H,setH]=useState(hh),[hReady,setHReady]=useState(false),[period,setPeriod]=useState(undefined);
   const [modal,setModal]=useState(null),[f,setF]=useState(EMPTY),[view,setView]=useState('home'),[invite,setInvite]=useState(hh.inviteCode||''),[pending,setPending]=useState(false),[undo,setUndo]=useState(null),[q,setQ]=useState('');
   const startDay=H.startDay||1,today=todayColombo(),p=useMemo(()=>periodFor(today,startDay),[today,startDay]);
@@ -49,6 +51,12 @@ function Home({user,hh,onSignOut}){
       onSnapshot(collection(db,...base,'presets'),s=>setPresets(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(query(collection(db,...base,'history'),orderBy('at','desc'),limit(50)),s=>setLog(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'devices'),s=>setDevices(s.docs.map(d=>({id:d.id,...d.data()})))),
+      onSnapshot(collection(db,...base,'incomeSources'),s=>setSources(s.docs.map(d=>({id:d.id,...d.data()})))),
+      onSnapshot(query(collection(db,...base,'incomeReceipts'),where('periodId','==',p.id)),s=>setReceipts(s.docs.map(d=>({id:d.id,...d.data()})))),
+      onSnapshot(collection(db,...base,'templateItems'),s=>setTpl(s.docs.map(d=>({id:d.id,...d.data()})))),
+      onSnapshot(collection(db,...base,'pawns'),s=>setPawns(s.docs.map(d=>({id:d.id,...d.data()})))),
+      onSnapshot(doc(db,...base,'lists',listIdFor(p.id)),s=>setList(s.exists()?{id:s.id,...s.data()}:null)),
+      onSnapshot(collection(db,...base,'lists',listIdFor(p.id),'items'),s=>setListItems(s.docs.map(d=>({id:d.id,...d.data()})))),
     ];
     return()=>u.forEach(f=>f());
   },[hh.id,p.id]);
@@ -65,9 +73,12 @@ function Home({user,hh,onSignOut}){
   },[hReady,period,H.lastPeriod,p.id,cats.length]);
   const newPeriod=hReady&&period===null&&H.lastPeriod&&H.lastPeriod!==p.id;
 
-  const left=daysLeft(today,p),sum=monthSummary(cats,sums,left),planned=totalPlanned(cats),un=INCOME_EXPECTED-planned;
+  const planned=totalPlanned(cats),inc=useMemo(()=>incomeSummary({sources,receipts,period:p,today,fallback:INCOME_EXPECTED,planned}),[sources,receipts,p,today,planned]),income=inc.expected;
+  const left=daysLeft(today,p),sum=monthSummary(cats,sums,left),un=income-planned,soon=useMemo(()=>dueSoon(pawns,today),[pawns,today]);
+  const backupStale=isOlderThan(H.lastVerifiedBackup,24)||!!H.lastBackupError;
+  useEffect(()=>{if(view==='backup')findHouseholds(user.uid).then(setHouseholds).catch(()=>{});},[view]);
   const me=usersRaw[user.uid]||{};
-  const notes=useMemo(()=>buildNotes({cats,sums,planned,income:INCOME_EXPECTED,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status}),[cats,sums,planned,log,users,me.prefs,me.lastSeen,H.setup,pending]);
+  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late}),[cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc]);
   const alerts=unreadCount(notes);
   const name=id=>allCats.find(c=>c.id===id)?.name||id;
   const subName=(cid,sid)=>allCats.find(c=>c.id===cid)?.subs?.find(s=>s.id===sid)?.name||sid;
@@ -76,16 +87,23 @@ function Home({user,hh,onSignOut}){
   const liveEdit=modal?.t==='edit'?exps.find(e=>e.id===modal.x.id):null,changed=!!liveEdit&&(liveEdit.rev||0)!==(modal.x.rev||0);
   const doUndo=x=>{deleteExpense(hh.id,user,x,'undo').catch(e=>alert(conflictMsg(e)));setUndo(null);};
   const onSaved=x=>{setUndo(x);setTimeout(()=>setUndo(u=>u?.id===x.id?null:u),10000);};
-  const nav=<div className="nav" role="navigation">{[['home','Budget'],['plan','Plan'],['inbox','Alerts'],['history','History'],['settings','More']].map(([v,l])=>
-    <button key={v} className={view===v?'sm':'ghost sm'} aria-current={view===v?'page':undefined} onClick={()=>setView(v)}>{l}{v==='inbox'&&alerts>0&&<span className="dot">{alerts}</span>}</button>)}</div>;
-  const head=<><h1>{view==='home'?p.label:TITLES[view]}</h1>{nav}</>;
+  const tab=TAB[view]||view;
+  const nav=<div className="nav" role="navigation">{[['home','Budget'],['shop','Shop'],['income','Income'],['inbox','Alerts'],['more','More']].map(([v,l])=>
+    <button key={v} className={tab===v?'sm':'ghost sm'} aria-current={tab===v?'page':undefined} onClick={()=>setView(v)}>{l}{v==='inbox'&&alerts>0&&<span className="dot">{alerts}</span>}</button>)}</div>;
+  const head=<><h1>{view==='home'?p.label:TITLES[view]}</h1>{nav}{TAB[view]&&<button className="ghost sm" onClick={()=>setView('more')}>‹ More</button>}</>;
 
-  if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={INCOME_EXPECTED} pid={p.id}/></main>;
+  const expMap=Object.fromEntries(exps.map(e=>[e.id,e]));
+  if(view==='more')return <main>{head}<More onGo={setView} badge={{backup:backupStale?'!':0,pawn:soon.length}}/></main>;
+  if(view==='income')return <main>{head}<Income hid={hh.id} user={user} period={p} summary={inc} users={users} today={today}/></main>;
+  if(view==='shop')return <main>{head}<Shop hid={hh.id} user={user} startDay={startDay} today={today} period={p} list={list} items={listItems} template={tpl} expMap={expMap} sums={sums} cats={allCats} methods={methods}/></main>;
+  if(view==='pawn')return <main>{head}<Pawn hid={hh.id} user={user} startDay={startDay} today={today} pawns={pawns} methods={methods}/></main>;
+  if(view==='backup')return <main>{head}<Backup hid={hh.id} user={user} H={H} households={households} onSwitched={onSwitched}/></main>;
+  if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={income} pid={p.id}/></main>;
   if(view==='inbox')return <main>{head}<Inbox notes={notes} prefs={me.prefs} onPrefs={pr=>savePrefs(hh.id,user.uid,pr)} onSeen={()=>markSeen(hh.id,user.uid)}/></main>;
   if(view==='settings')return <main>{head}<Settings hid={hh.id} user={user} H={H} devices={devices} dev={dev} methods={methods} p={p} catName={name} onSignOut={onSignOut}/></main>;
   if(view==='history')return <main>{head}
     {log.map(l=><div key={l.id} className="card"><div className="row"><b>{l.entity} · {l.action}</b><span className="mu">{l.at?.toDate?.().toLocaleString('en-GB')||'…'}</span></div>
-      <div className="mu">By {users[l.by]||'?'}{l.reason?` · ${l.reason}`:''}</div>
+      <div className="mu">By {users[l.origBy||l.by]||'?'}{l.reason?` · ${l.reason}`:''}</div>
       {l.detail?<div>{l.detail}</div>:<>
         {l.field==='planned'&&<div>{name(l.entityId)}: {fmt(l.old)} → {fmt(l.new)}</div>}
         {l.action==='edit'&&l.old?.amount!=null&&<div className="mu">{fmt(l.old.amount)} {name(l.old.categoryId)} → {fmt(l.new.amount)} {name(l.new.categoryId)}</div>}
@@ -96,12 +114,15 @@ function Home({user,hh,onSignOut}){
   return <main>
     {head}
     <p className="mu">{p.start} → {p.end} · {left} days left · {pending?'Saved on this device, syncing…':'Synced'}</p>
+    {soon.map(x=><div key={x.p.id} className={`warnbox ${x.state==='overdue'?'overbox':''}`} role="alert"><b>{x.state==='overdue'?`Pawn loan OVERDUE by ${-x.days} day${x.days===-1?'':'s'}`:x.days===0?'Pawn renewal is TODAY':`Pawn renewal in ${x.days} day${x.days===1?'':'s'}`}</b>: {x.p.item||x.p.ticket} at {x.p.shop||'pawn shop'}, {x.p.renewalDate}. <button className="ghost sm" onClick={()=>setView('pawn')}>Open</button></div>)}
+    {backupStale&&<div className="warnbox">{H.lastBackupError?'The last backup failed.':H.lastVerifiedBackup?'The last verified backup is older than 24 hours.':'No verified backup yet.'} <button className="ghost sm" onClick={()=>setView('backup')}>Back up now</button></div>}
+    {inc.late.length>0&&<div className="warnbox">Income not received yet: {inc.late.map(r=>`${r.s.name} (due ${r.due})`).join(', ')}. <button className="ghost sm" onClick={()=>setView('income')}>Open</button></div>}
     {newPeriod&&<div className="infobox"><b>New period: {p.label}</b><p className="mu">Start it with last month's budget: {fmt(planned)} across {cats.length} categories. You can adjust anything and every change is logged.</p>
       <div style={{display:'flex',gap:6}}><button onClick={()=>startPeriod(H.id,user,p,cats,H.lastPeriod).catch(e=>alert(e.message))}>Start with last month's budget</button><button className="ghost" onClick={()=>setView('plan')}>Review plan first</button></div></div>}
     {H.setup?.midMonth===undefined&&<div className="infobox"><b>Starting mid-month?</b><p className="mu">Enter what you have already spent this period so Remaining is right. The budget stays full.</p>
       <div style={{display:'flex',gap:6}}><button onClick={()=>setModal({t:'open'})}>Enter amounts</button><button className="ghost" onClick={()=>skipSetup(hh.id,'midMonth').catch(e=>alert(e.message))}>Skip for now</button></div></div>}
     {H.setup?.midMonth==='skipped'&&<p className="mu">Setup: already-spent amounts not entered. <button className="ghost sm" onClick={()=>setModal({t:'open'})}>Finish</button></p>}
-    <div className="card"><div className="row"><span>Allocated</span><b>{fmt(planned)}</b></div><div className="row"><span>Unallocated</span><b>{fmt(un)}</b></div>
+    <div className="card"><div className="row"><span>Expected income</span><b>{fmt(income)}</b></div><div className="row"><span>Received</span><b>{fmt(inc.received)}</b></div><div className="row"><span>Allocated</span><b>{fmt(planned)}</b></div><div className="row"><span>Unallocated</span><b>{fmt(un)}</b></div>
       {un<0&&<p style={{color:'var(--over)'}}>⚠ Allocated exceeds income by {fmt(-un)}</p>}
       <div className="row"><span>Safe daily spend</span><b>{fmt(sum.safeDaily)}</b></div>{sum.overBy>0&&<p style={{color:'var(--over)'}}>Over by {fmt(sum.overBy)}</p>}
       <button className="ghost sm" onClick={()=>setModal({t:'move'})}>Move money between categories</button></div>
