@@ -7,7 +7,7 @@ import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from '.
 import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
-import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';
+import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';
 import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
@@ -31,12 +31,12 @@ function Setup({user,onDone}){
     <p className="mu">{err}</p></main>;
 }
 
-const TITLES={home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',funds:'Funds',accounts:'Accounts',split:'Split a purchase'};
-const TAB={funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more'};
+const TITLES={home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds',accounts:'Accounts',split:'Split a purchase'};
+const TAB={debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more'};
 
 function Home({user,hh,onSignOut,onSwitched}){
   const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]),[sources,setSources]=useState([]),[receipts,setReceipts]=useState([]),[tpl,setTpl]=useState([]),[pawns,setPawns]=useState([]),[list,setList]=useState(null),[listItems,setListItems]=useState([]),[households,setHouseholds]=useState([]);
-  const [funds,setFunds]=useState({}),[contribs,setContribs]=useState([]),[ledgers,setLedgers]=useState({}),[accounts,setAccounts]=useState([]),[recs,setRecs]=useState([]);
+  const [debts,setDebts]=useState([]),[debtPays,setDebtPays]=useState([]),[funds,setFunds]=useState({}),[contribs,setContribs]=useState([]),[ledgers,setLedgers]=useState({}),[accounts,setAccounts]=useState([]),[recs,setRecs]=useState([]);
   const [H,setH]=useState(hh),[hReady,setHReady]=useState(false),[period,setPeriod]=useState(undefined);
   const [modal,setModal]=useState(null),[f,setF]=useState(EMPTY),[view,setView]=useState('home'),[invite,setInvite]=useState(hh.inviteCode||''),[pending,setPending]=useState(false),[undo,setUndo]=useState(null),[q,setQ]=useState('');
   const startDay=H.startDay||1,today=todayColombo(),p=useMemo(()=>periodFor(today,startDay),[today,startDay]);
@@ -57,6 +57,7 @@ function Home({user,hh,onSignOut,onSwitched}){
       onSnapshot(query(collection(db,...base,'incomeReceipts'),where('periodId','==',p.id)),s=>setReceipts(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'templateItems'),s=>setTpl(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'pawns'),s=>setPawns(s.docs.map(d=>({id:d.id,...d.data()})))),
+      onSnapshot(collection(db,...base,'debts'),s=>setDebts(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'funds'),s=>setFunds(Object.fromEntries(s.docs.map(d=>[d.id,d.data()])))),
       onSnapshot(query(collection(db,...base,'contributions'),where('periodId','==',p.id)),s=>setContribs(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'accounts'),s=>setAccounts(s.docs.map(d=>({id:d.id,...d.data()})))),
@@ -71,6 +72,7 @@ function Home({user,hh,onSignOut,onSwitched}){
     const u=FUND_IDS.map(fid=>onSnapshot(query(collection(db,'households',hh.id,'funds',fid,'ledger'),orderBy('seq','desc'),limit(60)),s=>setLedgers(l=>({...l,[fid]:s.docs.map(d=>({id:d.id,...d.data()}))}))));
     return()=>u.forEach(f=>f());
   },[view,hh.id]);
+  useEffect(()=>{if(view!=='debts')return;return onSnapshot(query(collection(db,'households',hh.id,'debtPayments'),orderBy('at','desc'),limit(60)),s=>setDebtPays(s.docs.map(d=>({id:d.id,...d.data()}))));},[view,hh.id]);
   useEffect(()=>{if(view!=='accounts')return;return onSnapshot(query(collection(db,'households',hh.id,'reconciliations'),orderBy('at','desc'),limit(10)),s=>setRecs(s.docs.map(d=>({id:d.id,...d.data()}))));},[view,hh.id]);
   // F-161: register this device (at most every 10 minutes while visible) and honour a sign-out from the other phone.
   useEffect(()=>{const t=()=>touchDevice(hh.id,user.uid,dev).catch(()=>{});t();const i=setInterval(()=>document.visibilityState==='visible'&&t(),6e5);return()=>clearInterval(i);},[]);
@@ -107,6 +109,7 @@ function Home({user,hh,onSignOut,onSwitched}){
 
   const expMap=Object.fromEntries(exps.map(e=>[e.id,e]));
   if(view==='more')return <main>{head}<More onGo={setView} badge={{backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0}}/></main>;
+  if(view==='debts')return <main>{head}<Debts hid={hh.id} user={user} startDay={startDay} today={today} debts={debts} pawns={pawns} payments={debtPays} methods={methods}/></main>;
   if(view==='funds')return <main>{head}<Funds hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} funds={funds} contribs={contribs} ledgers={ledgers} accounts={accounts} methods={methods}/></main>;
   if(view==='accounts')return <main>{head}<Accounts hid={hh.id} user={user} today={today} H={H} accounts={accounts} funds={funds} recs={recs}/></main>;
   if(view==='split')return <main>{head}<Split hid={hh.id} user={user} startDay={startDay} today={today} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} onDone={()=>setView('home')}/></main>;
@@ -157,7 +160,7 @@ function Home({user,hh,onSignOut,onSwitched}){
     {shown.map(x=><div key={x.id} className="card" style={{opacity:x.deleted?.5:1}}>
       <div className="row"><b>{fmt(x.amount)}{x.opening&&<> <span className="badge">opening</span></>}{x.fundId&&<> <span className="badge">from {name(x.fundId)}{x.tag?` · ${x.tag}`:''}</span></>}{x.contribution&&<> <span className="badge">contribution</span></>}{x.refunded>0&&<> <span className="badge">refunded {fmt(x.refunded)}</span></>}{x.splitGroup&&<> <span className="badge">split</span></>}</b><span className="mu">{x.date}{x.pending?' · Saved on this device':''}</span></div>
       <div className="mu">{name(x.categoryId)}{x.subId?` › ${subName(x.categoryId,x.subId)}`:''} · {x.method} · {x.paidByName||'—'}{x.note?` · ${x.note}`:''}</div>
-      {isFundLinked(x)?(x.fundId&&!x.deleted?<span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.)');const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>alert(e.message));}}>Refund</button><button className="ghost sm" onClick={()=>{const r=prompt('Why reverse this draw? The money goes back to the fund.');if(r)reverseDraw(hh.id,user,x,r).catch(e=>alert(e.message));}}>Reverse draw</button></span>:x.contribution&&!x.deleted?<button className="ghost sm" onClick={()=>setView('funds')}>Undo in Funds</button>:null)
+      {isFundLinked(x)?(x.fundId&&!x.deleted?<span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.)');const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>alert(e.message));}}>Refund</button><button className="ghost sm" onClick={()=>{const r=prompt('Why reverse this draw? The money goes back to the fund.');if(r)reverseDraw(hh.id,user,x,r).catch(e=>alert(e.message));}}>Reverse draw</button></span>:x.contribution&&!x.deleted?<button className="ghost sm" onClick={()=>setView('funds')}>Undo in Funds</button>:x.debtPayment&&!x.deleted?<button className="ghost sm" onClick={()=>setView('debts')}>Void in Debts</button>:null)
       :x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x).catch(e=>alert(conflictMsg(e)))}>Restore</button>
         :<span style={{display:'flex',gap:6}}>{!x.refunded&&<button className="ghost sm" onClick={()=>setModal({t:'edit',x})}>Edit</button>}
           <button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.), up to '+(x.amount-(x.refunded||0)));const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>alert(e.message));}}>Refund</button>

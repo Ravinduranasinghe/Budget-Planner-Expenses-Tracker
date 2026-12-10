@@ -80,6 +80,14 @@ service cloud.firestore {
           allow update, delete: if false;
         }
       }
+      // Phase 3a: debts are never hard-deleted; payments are append-only apart from being voided with a reason.
+      match /debts/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
+      match /debtPayments/{id} {
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && request.resource.data.by == request.auth.uid && request.resource.data.amount > 0;
+        allow update: if isMember(hid) && resource.data.voided == false && request.resource.data.voided == true && request.resource.data.amount == resource.data.amount;
+        allow delete: if false;
+      }
       match /contributions/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
       match /accounts/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
       match /accountMoves/{id} { allow read, create: if isMember(hid); allow update, delete: if false; }
