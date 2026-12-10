@@ -93,6 +93,9 @@ service cloud.firestore {
       match /accountMoves/{id} { allow read, create: if isMember(hid); allow update, delete: if false; }
       match /reconciliations/{id} { allow read, create: if isMember(hid) && request.resource.data.by == request.auth.uid; allow update, delete: if false; }
       match /refunds/{id} { allow read, create: if isMember(hid) && request.resource.data.by == request.auth.uid && request.resource.data.amount > 0; allow update, delete: if false; }
+      // Phase 3e: monthly bills and what was paid or skipped each month.
+      match /bills/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
+      match /billMonths/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
       // F-161 device list; F-163 per-user prefs live on users/{uid}
       match /devices/{id} { allow read, write: if isMember(hid); }
     }

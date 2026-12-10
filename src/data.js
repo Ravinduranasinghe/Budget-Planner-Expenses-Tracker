@@ -287,7 +287,7 @@ export function redeemPawn(hid,user,pawn,date){
 // Reads everything from the server (not the cache) so a backup reflects what is really stored.
 export async function collectAll(hid){
   const get=async(...p)=>(await getDocsFromServer(collection(db,'households',hid,...p))).docs.map(d=>({id:d.id,...d.data()}));
-  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','funds','contributions','accounts','accountMoves','reconciliations','refunds','debts','debtPayments'];
+  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','funds','contributions','accounts','accountMoves','reconciliations','refunds','debts','debtPayments','bills','billMonths'];
   const [hs,...rest]=await Promise.all([getDocFromServer(doc(db,'households',hid)),...names.map(n=>get(n))]);
   const d=Object.fromEntries(names.map((n,i)=>[n,rest[i]]));
   const [items,sums,rens,leds]=await Promise.all([
@@ -312,7 +312,7 @@ export async function restoreHousehold(user,data,onProgress=()=>{}){
   const strip=({id,...v})=>v;
   // The rules require `by` to be the signed-in user on ledger, reconciliation and refund records, so a restore re-stamps it and keeps the original in `origBy`.
   const restamp=v=>({...v,origBy:v.by||null,by:user.uid,restored:true});
-  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses','funds','contributions','accounts','accountMoves','debts'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
+  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses','funds','contributions','accounts','accountMoves','debts','bills','billMonths'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
   for(const c of ['reconciliations','refunds','debtPayments'])for(const x of data[c]||[])put([c],x.id,restamp(strip(R(x))));
   for(const x of data.listItems||[])ops.push([doc(db,'households',nid,'lists',x.listId,'items',x.id),(({id,listId,...v})=>v)(R(x))]);
   for(const x of data.summaries||[])ops.push([doc(db,'households',nid,'periods',x.periodId,'summaries',x.id),(({id,periodId,...v})=>v)(R(x))]);
