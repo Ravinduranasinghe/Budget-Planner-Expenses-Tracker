@@ -2,6 +2,8 @@ import React,{useState} from 'react';
 import {setFundOpening,adjustFund,transferContribution,revertContribution,drawFromFund,mapFundAccount,loadFundLedgers,repairFund} from '../data2';
 import {fmt} from '../lib/money';
 import {BUCKETS,DRAW_TAGS,FUND_IDS,contributionRows,pendingTotal,runningLedger,avgContribution,suggestDraw,verifyFund} from '../lib/funds';
+import Bike,{HousingStatus} from './Bike';
+import {leaseDue} from '../lib/bike';
 import {Sheet,fire,whole,digits} from './ui';
 const bn=id=>BUCKETS.find(b=>b.id===id)?.name||id;
 const TYPE={opening:'Opening',contribution:'Contribution',withdrawal:'Draw',adjustment:'Adjustment',reversal:'Reversal',refund:'Refund'};
@@ -9,9 +11,9 @@ const online=()=>navigator.onLine;
 const run=async(p,done)=>{if(!online()){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){alert(e.message);}};
 
 // F-60/F-61 fund balance and ledger, F-62 savings buckets, F-69/F-70 draws, F-76 contributions (Pending until Transferred), F-132 account mapping.
-export default function Funds({hid,user,startDay,today,period,cats,funds,contribs,ledgers,accounts,methods}){
+export default function Funds({hid,user,startDay,today,period,cats,funds,contribs,ledgers,accounts,methods,debts=[]}){
   const [sheet,setSheet]=useState(null),[chk,setChk]=useState(null);
-  const rows=contributionRows(cats,contribs,period.id).filter(r=>FUND_IDS.includes(r.fundId)),pend=pendingTotal(rows);
+  const rows=contributionRows(cats,contribs,period.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),pend=pendingTotal(rows);
   const acc=accounts.filter(a=>!a.archived);
   const check=async()=>{if(!online())return alert('This needs a connection.');setChk({busy:true});try{const L=await loadFundLedgers(hid,FUND_IDS);setChk({res:FUND_IDS.map(id=>({id,...verifyFund(L[id].fund,L[id].entries),entries:L[id].entries}))});}catch(e){setChk({err:e.message});}};
   return <>
@@ -21,6 +23,9 @@ export default function Funds({hid,user,startDay,today,period,cats,funds,contrib
         <div className="row"><h2>{r.name}</h2><b>{fmt(f.balance||0)}</b></div>
         {saving&&<div className="sub">{BUCKETS.map(b=><div key={b.id} className="row mu"><span>{b.name}</span><span>{fmt(f.buckets?.[b.id]||0)}</span></div>)}</div>}
         <div className="mu">Average monthly contribution {fmt(avg)} · Held in {acc.find(a=>a.id===f.accountId)?.name||'no account'}{f.openingSet?'':' · opening balance not entered'}</div>
+        {r.fundId==='bike'&&<Bike hid={hid} user={user} startDay={startDay} today={today} fund={f} monthly={cats.find(c=>c.id==='bike')?.planned||0} methods={methods}/>}
+        {r.fundId==='bike'&&leaseDue(debts)>0&&<p className="mu">{fmt(leaseDue(debts))} of the Bike line goes to the lease instalment; pay it under More › Debts.</p>}
+        {r.fundId==='housing'&&<HousingStatus hid={hid} user={user} fund={f}/>}
         <div className="row" style={{marginTop:6}}><span>This period: {r.status==='transferred'?`Transferred ${fmt(r.amount)}`:`Pending ${fmt(r.planned)}`}</span>
           {r.status==='transferred'?<button className="ghost sm" onClick={()=>{const why=prompt('Why undo this transfer? (a reversing entry is added)');if(why)run(revertContribution(hid,user,r.contribution,why));}}>Undo transfer</button>
             :<button className="sm" onClick={()=>setSheet({t:'contrib',r})}>Mark transferred</button>}</div>

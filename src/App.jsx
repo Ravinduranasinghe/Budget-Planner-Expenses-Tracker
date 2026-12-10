@@ -7,7 +7,7 @@ import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from '.
 import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
-import {undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';
+import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays} from './lib/dates';import {undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';
 import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
@@ -95,7 +95,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late}),[cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc]);
   const alerts=unreadCount(notes);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
-  const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id]),pendC=pendingTotal(contribRows);
+  const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);
   const subName=(cid,sid)=>allCats.find(c=>c.id===cid)?.subs?.find(s=>s.id===sid)?.name||debts.find(d=>d.id===sid)?.name||pawns.find(w=>w.id===sid)?.item||sid;
   const methods=H.methods?.length?H.methods:METHODS,recent=useMemo(()=>recentCategories(exps),[exps]);
   const shown=filterExpenses(exps,f).filter(x=>!q||`${x.note} ${x.merchant} ${name(x.categoryId)} ${x.method} ${x.amount}`.toLowerCase().includes(q.toLowerCase()));
@@ -110,7 +110,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   const expMap=Object.fromEntries(exps.map(e=>[e.id,e]));
   if(view==='more')return <main>{head}<More onGo={setView} badge={{backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0}}/></main>;
   if(view==='debts')return <main>{head}<Debts hid={hh.id} user={user} startDay={startDay} today={today} debts={debts} pawns={pawns} payments={debtPays} methods={methods} accounts={accounts.filter(a=>!a.archived)}/></main>;
-  if(view==='funds')return <main>{head}<Funds hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} funds={funds} contribs={contribs} ledgers={ledgers} accounts={accounts} methods={methods}/></main>;
+  if(view==='funds')return <main>{head}<Funds hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} funds={funds} contribs={contribs} ledgers={ledgers} accounts={accounts} methods={methods} debts={debts}/></main>;
   if(view==='accounts')return <main>{head}<Accounts hid={hh.id} user={user} today={today} H={H} accounts={accounts} funds={{...funds,pawnReserves:{balance:pawns.reduce((s,w)=>s+(w.reserve||0),0)}}} recs={recs}/></main>;
   if(view==='split')return <main>{head}<Split hid={hh.id} user={user} startDay={startDay} today={today} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} onDone={()=>setView('home')}/></main>;
   if(view==='income')return <main>{head}<Income hid={hh.id} user={user} period={p} summary={inc} users={users} today={today}/></main>;
@@ -134,6 +134,7 @@ function Home({user,hh,onSignOut,onSwitched}){
     {head}
     <p className="mu">{p.start} → {p.end} · {left} days left · {pending?'Saved on this device, syncing…':'Synced'}</p>
     {soon.map(x=><div key={x.p.id} className={`warnbox ${x.state==='overdue'?'overbox':''}`} role="alert"><b>{x.state==='overdue'?`Pawn loan OVERDUE by ${-x.days} day${x.days===-1?'':'s'}`:x.days===0?'Pawn renewal is TODAY':`Pawn renewal in ${x.days} day${x.days===1?'':'s'}`}</b>: {x.p.item||x.p.ticket} at {x.p.shop||'pawn shop'}, {x.p.renewalDate}. <button className="ghost sm" onClick={()=>setView('pawn')}>Open</button></div>)}
+    {debts.filter(d=>isLiveLease(d)&&nextDue(d)&&diffDays(nextDue(d),today)<=7).map(d=><div key={d.id} className={`warnbox ${nextDue(d)<today?'overbox':''}`} role="alert">Lease instalment {fmt(d.instalment)} {nextDue(d)<today?'was':'is'} due {nextDue(d)}. <button className="ghost sm" onClick={()=>setView('debts')}>Open</button></div>)}
     {pendC>0&&<div className="warnbox">Pending contributions: {fmt(pendC)} ({contribRows.filter(r=>r.status==='pending').map(r=>r.name).join(', ')}). <button className="ghost sm" onClick={()=>setView('funds')}>Open funds</button></div>}
     {backupStale&&<div className="warnbox">{H.lastBackupError?'The last backup failed.':H.lastVerifiedBackup?'The last verified backup is older than 24 hours.':'No verified backup yet.'} <button className="ghost sm" onClick={()=>setView('backup')}>Back up now</button></div>}
     {inc.late.length>0&&<div className="warnbox">Income not received yet: {inc.late.map(r=>`${r.s.name} (due ${r.due})`).join(', ')}. <button className="ghost sm" onClick={()=>setView('income')}>Open</button></div>}

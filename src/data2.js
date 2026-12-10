@@ -90,7 +90,7 @@ export function revertContribution(hid,user,k,reason){
 }
 
 // ---------- F-69, F-70, F-77: draw from a fund (linked expense + ledger entry, blocked if overdrawn) ----------
-export function drawFromFund(hid,user,startDay,{id,fid,bucket=null,amount,date,reason,method,tag='',note='',accountId=null}){
+export function drawFromFund(hid,user,startDay,{id,fid,bucket=null,amount,date,reason,method,tag='',note='',accountId=null,setStatus=null,lease=null}){
   if(!String(reason||'').trim())return Promise.reject(new Error('A reason is required'));
   const eid=drawExpenseId(id),p=periodFor(date,startDay);
   return runTransaction(db,async tx=>{
@@ -98,8 +98,10 @@ export function drawFromFund(hid,user,startDay,{id,fid,bucket=null,amount,date,r
     if(exp)throw new Error('This draw was already saved.');
     if(!Number.isInteger(amount)||amount<=0)throw new Error('Enter an amount');
     ent(tx,hid,user,fid,fund||{},{id:`w-${id}`,amount:-amount,bucket,type:'withdrawal',date,reason,extra:{expenseId:eid}});
-    tx.set(R(hid,'expenses',eid),{amount,categoryId:FUNDED,subId:null,date,periodId:p.id,note:note||reason,merchant:'',method,rev:0,fundId:fid,bucket,tag,reason,accountId:accountId||fund?.accountId||null,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
+    tx.set(R(hid,'expenses',eid),{amount,categoryId:FUNDED,subId:null,date,periodId:p.id,note:note||reason,merchant:'',method,rev:0,fundId:fid,bucket,tag,reason,...(setStatus?{setStatus}:{}),...(lease?{leaseId:lease.id}:{}),accountId:accountId||fund?.accountId||null,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
     acct(tx,hid,accountId||fund?.accountId||null,-amount);
+    if(setStatus)tx.set(R(hid,'funds',fid),{status:setStatus},{merge:true});
+    if(lease)tx.set(R(hid,'debts',lease.id),lease.data);
     log(tx,hid,user,{entity:'fund',entityId:fid,action:'draw',detail:`${fmt(amount)} drawn from ${fid}${bucket?` (${bucketName(bucket)})`:''}${tag?` · ${tag}`:''}`,reason});
   });
 }
@@ -108,8 +110,12 @@ export function reverseDraw(hid,user,x,reason){
   return runTransaction(db,async tx=>{
     const [fund,exp]=await Promise.all([read(tx,R(hid,'funds',x.fundId)),read(tx,R(hid,'expenses',x.id))]);
     if(!exp||exp.deleted)throw new Error('This draw was already reversed.');
+    const ls=exp.leaseId?await read(tx,R(hid,'debts',exp.leaseId)):null;
+    if(ls?.paid>0||ls?.instalments>0)throw new Error('Instalments are already paid on this lease. Void them first.');
+    if(ls)tx.update(R(hid,'debts',exp.leaseId),{status:'closed'});
     const back=exp.amount-(exp.refunded||0);
     if(back>0)ent(tx,hid,user,x.fundId,fund||{},{id:`r-${x.id}-${(exp.rev||0)+1}`,amount:back,bucket:exp.bucket,type:'reversal',of:'withdrawal',date:exp.date,reason,extra:{reverses:`w-${x.id.replace(/^draw-/,'')}`}});
+    if(exp.setStatus)tx.set(R(hid,'funds',x.fundId),{status:null},{merge:true});
     tx.update(R(hid,'expenses',x.id),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(exp.rev||0)+1});
     acct(tx,hid,exp.accountId,back);
     log(tx,hid,user,{entity:'fund',entityId:x.fundId,action:'draw-reversed',detail:`Draw of ${fmt(exp.amount)} from ${x.fundId} reversed`,reason});
