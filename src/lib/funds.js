@@ -37,11 +37,11 @@ export function avgContribution(entries){
   return months.size?Math.round(c.reduce((s,e)=>s+e.amount,0)/months.size):0;
 }
 // F-76: one contribution per fund per period; Pending until marked Transferred.
-export function contributionRows(cats,contribs,pid){
+export function contributionRows(cats,contribs,pid,committed={}){
   const byId=Object.fromEntries(contribs.filter(c=>c.periodId===pid).map(c=>[c.fundId,c]));
   return cats.filter(c=>c.type==='fund'&&!c.archived).map(c=>{
-    const k=byId[c.id],transferred=k?.status==='transferred';
-    return {fundId:c.id,name:c.name,planned:c.planned,status:transferred?'transferred':'pending',amount:transferred?k.amount:c.planned,contribution:k||null};
+    const k=byId[c.id],transferred=k?.status==='transferred',planned=Math.max(0,c.planned-(committed[c.id]||0));
+    return {fundId:c.id,name:c.name,planned,status:transferred?'transferred':'pending',amount:transferred?k.amount:planned,contribution:k||null};
   });
 }
 export const pendingTotal=rows=>rows.filter(r=>r.status==='pending').reduce((s,r)=>s+r.planned,0);

@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {saveDebt,setDebtStatus,payDebt,voidDebtPayment} from '../data3';
 import {fmt} from '../lib/money';
 import {DEBT_TYPES,allocationCheck,paidOf,remainingOf,progressOf,pace,monthsToClear,interestSaved,overview,priority} from '../lib/debt';
+import {nextDue} from '../lib/bike';
 import {pawnStatus} from '../lib/pawn';
 import {Sheet,whole,digits} from './ui';
 const run=async(p,done)=>{if(!navigator.onLine){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){alert(e.message);}};
@@ -23,11 +24,12 @@ export default function Debts({hid,user,startDay,today,debts,pawns,payments,meth
       <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}}><button className="sm" onClick={()=>setSheet({t:'pay',kind:'pawn',target:p})}>Pay principal or fees</button><button className="ghost sm" onClick={()=>setSheet({t:'sim',kind:'pawn',target:p})}>Pay early?</button></div></div>)}
     {live.map(d=>{const rem=remainingOf(d),pc=pace(d,payments,today);return <div key={d.id} className="card">
       <div className="row"><h2>{d.name}</h2><b>{rem!==null?fmt(rem):fmt(paidOf(d))}</b></div>
-      <div className="mu">{DEBT_TYPES.find(t=>t[0]===d.type)?.[1]}{d.creditor?` · ${d.creditor}`:''} · paid so far {fmt(paidOf(d))}{rem!==null?` of ${fmt(d.total)}`:''}</div>
+      <div className="mu">{d.type==='lease'?'Bike lease':DEBT_TYPES.find(t=>t[0]===d.type)?.[1]}{d.creditor?` · ${d.creditor}`:''} · paid so far {fmt(paidOf(d))}{rem!==null?` of ${fmt(d.total)}`:''}</div>
       <Bar v={progressOf(d)}/>
+      {d.type==='lease'&&<div className="mu">Instalment {fmt(d.instalment)} · {Math.max(0,d.term-(d.instalments||0))} of {d.term} left · {nextDue(d)?`next due ${nextDue(d)}`:'all paid'} · total payable {fmt(d.totalPayable)} (advance {fmt(d.advance)})</div>}
       {pc.avg>0&&<div className="mu">Average {fmt(pc.avg)} a month{pc.clear?` · clear around ${pc.clear.slice(0,7)} at this pace`:''}</div>}
       <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}}><button className="sm" onClick={()=>setSheet({t:'pay',kind:'debt',target:d})}>Pay</button>{rem!==null&&<button className="ghost sm" onClick={()=>setSheet({t:'sim',kind:'debt',target:d})}>Months to clear</button>}
-        <button className="ghost sm" onClick={()=>setSheet({t:'edit',d})}>Edit</button><button className="ghost sm" onClick={()=>run(setDebtStatus(hid,user,d,'closed'))}>Close</button></div></div>;})}
+        {d.type!=='lease'&&<button className="ghost sm" onClick={()=>setSheet({t:'edit',d})}>Edit</button>}<button className="ghost sm" onClick={()=>run(setDebtStatus(hid,user,d,'closed'))}>Close</button></div></div>;})}
     {live.length===0&&pawns.length===0&&<div className="card"><p className="mu">No debts recorded.</p></div>}
     <button onClick={()=>setSheet({t:'edit'})}>+ Add debt</button>
     {payments.length>0&&<details className="card"><summary><b>Payment history ({payments.length})</b></summary>{payments.slice(0,40).map(p=><div key={p.id} className="row mu" style={{marginTop:6,opacity:p.voided?.5:1}}>
@@ -51,13 +53,14 @@ function Edit({d,today,onSave,onClose}){
 }
 function Pay({kind,t,today,methods,accounts,onSave,onClose}){
   const [acc,setAcc]=useState('');
-  const [a,setA]=useState(''),[p,setP]=useState(''),[i,setI]=useState(''),[r,setR]=useState(''),[f,setF]=useState(''),[m,setM]=useState(methods[0]),[d,setD]=useState(today);
+  const ls=t.type==='lease',li=ls?Math.round(t.finance/t.term):0;
+  const [a,setA]=useState(ls?String(t.instalment):''),[p,setP]=useState(ls?String(Math.min(remainingOf(t),t.instalment-li)):''),[i,setI]=useState(ls?String(li):''),[r,setR]=useState(''),[f,setF]=useState(''),[m,setM]=useState(methods[0]),[d,setD]=useState(today);
   const amt=whole(a),parts={principal:whole(p),interest:whole(i),renewal:whole(r),fees:whole(f)},chk=allocationCheck(amt,parts),rem=kind==='pawn'?(t.principal||0):remainingOf(t);
   const over=rem!==null&&parts.principal>rem;
   const F=(l,v,s)=><label className="mu">{l}<input inputMode="numeric" value={v} onChange={e=>s(digits(e.target.value))}/></label>;
   return <Sheet title={`Pay ${kind==='pawn'?t.item:t.name}`} onClose={onClose}>
-    <p className="mu">Split the payment. Only the principal part lowers what you owe. This also records the Debt repayment expense.</p>
-    {F('Total paid (Rs.)',a,setA)}{F('Principal',p,setP)}{F('Interest',i,setI)}{F('Renewal interest',r,setR)}{F('Fees',f,setF)}
+    <p className="mu">Split the payment. Only the principal part lowers what you owe. This also records the expense in {ls?'the Bike line':'Debt repayment'}.</p>
+    {F('Total paid (Rs.)',a,setA)}{F('Principal',p,setP)}{F(ls?'Finance charge':'Interest',i,setI)}{!ls&&F('Renewal interest',r,setR)}{F('Fees',f,setF)}
     <select aria-label="Payment method" value={m} onChange={e=>setM(e.target.value)}>{methods.map(x=><option key={x}>{x}</option>)}</select><input type="date" aria-label="Date" value={d} onChange={e=>setD(e.target.value)}/>
     {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Paid from account (optional)</option>{accounts.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>}
     {a!==''&&!chk.ok&&<p className="warnbox" role="status">{chk.msg.replace(/^(\d+)/,n=>fmt(+n)).replace(/by (\d+)/,(_,n)=>`by ${fmt(+n)}`)}</p>}

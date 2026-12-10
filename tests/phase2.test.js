@@ -289,6 +289,24 @@ describe('Phase 3a: debts and payments (F-110 to F-114, F-120, F-121)',()=>{
   it('renewal paid from the reserve only adds the rest to the budget',async()=>{
     await D1.renewPawn(H,user,25,{id:'w4',principal:1,renewalDate:'2027-01-01'},{interest:1000,date:'2026-12-10',newDate:'2028-01-01',record:true,method:'Cash',fromReserve:600});
     expect(st('expenses/renew-w4_2027-01-01').amount).toBe(400);expect(st('pawns/w4').reserve).toBe(-600);});
+  it('bike check compares buying and leasing',async()=>{
+    const B=await import('../src/lib/bike.js'),r=B.bikeCheck({price:400000,advance:100000,instalment:30000,term:12,fees:5000},100000,25000);
+    expect(r.buy).toEqual({covers:false,months:12});expect(r.lease).toEqual({coversAdvance:true,months:0,shortfall:5000,financed:300000,finance:60000,totalPayable:465000});
+    expect(B.goalStatus({balance:5},0)).toBe('collecting');expect(B.goalStatus({balance:5},5)).toBe('ready');});
+  it('lease: only the advance leaves the fund, instalments count in the Bike line, and it can be undone',async()=>{
+    const B=await import('../src/lib/bike.js');S.store['households/h/funds/bike']={balance:150000};
+    await D3.leaseBike(H,user,25,{company:'Co',advance:100000,instalment:30000,term:12,financed:300000,firstDue:'2027-01-05',date:'2026-12-09',method:'Cash'});
+    const id=Object.keys(S.store).find(k=>k.includes('/debts/lease-')).split('/').pop(),d=()=>st(`debts/${id}`),draw={id:`draw-${id}`,fundId:'bike'};
+    expect(st('funds/bike')).toMatchObject({balance:50000,status:'leased'});expect(d()).toMatchObject({total:300000,totalPayable:460000});
+    expect(B.leaseDue([d()])).toBe(30000);
+    await D3.payDebt(H,user,25,{id:'i1',targetId:id,date:'2026-12-09',amount:30000,principal:25000,interest:5000,method:'Cash'});
+    expect(st(`periods/${P}/summaries/bike`).used).toBe(30000);expect(st(`periods/${P}/summaries/debt`)).toBeUndefined();
+    expect(B.nextDue(d())).toBe('2027-02-05');await expect(D.reverseDraw(H,user,draw,'x')).rejects.toThrow(/Void them/);
+    await D3.voidDebtPayment(H,user,{id:'dp-i1',...st('debtPayments/dp-i1')},'x');expect(st(`periods/${P}/summaries/bike`).used).toBe(0);
+    await D.reverseDraw(H,user,draw,'cancelled');expect(st('funds/bike')).toMatchObject({balance:150000,status:null});expect(d().status).toBe('closed');});
+  it('buying withdraws once and marks Purchased',async()=>{
+    S.store['households/h/funds/bike']={balance:200000};await D3.buyBike(H,user,25,{amount:180000,date:'2026-12-09',method:'Cash'});
+    expect(st('funds/bike')).toMatchObject({balance:20000,status:'purchased'});});
   it('payments are included in a ledger rebuild and match the summary',()=>{
     const ex=[{id:'debtpay-p1',amount:6000,categoryId:'debt',subId:'d1'}];expect(rebuild(ex).debt).toEqual({used:6000,count:1,subs:{d1:6000}});});
   it('pace, projection, interest saved, overview and priority',()=>{

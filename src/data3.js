@@ -2,6 +2,7 @@
 // and the balance change together, or none of them (F-114, F-176).
 import {doc,collection,runTransaction,writeBatch,increment,serverTimestamp} from 'firebase/firestore';
 import {db} from './firebase';
+import {drawFromFund} from './data2';
 import {periodFor} from './lib/period';import {fmt} from './lib/money';
 import {allocationCheck,debtPaymentId,debtExpenseId,remainingOf,paidOf,principalCheck} from './lib/debt';
 const R=(hid,...p)=>doc(db,'households',hid,...p);
@@ -35,12 +36,13 @@ export function payDebt(hid,user,startDay,{id,kind='debt',targetId,date,amount,p
     const label=kind==='pawn'?`${t.item||'Pawn'} (${t.shop||''})`:t.name;
     const fromReserve=redeem?Math.min(t.reserve||0,amount):0;
     tx.set(R(hid,'debtPayments',pid),{fromReserve,accountId,debtId:targetId,kind,pawnId:kind==='pawn'?targetId:null,date,amount,principal,interest,renewal,fees,expenseId:eid,voided:false,redeem,periodId:p.id,method,note,by:user.uid,byName:user.displayName||'',at:serverTimestamp()});
-    const x={amount:amount-fromReserve,categoryId:'debt',subId:targetId,date,periodId:p.id,note:note||`Payment · ${label}`,merchant:'',method};
+    const cat=t.type==='lease'?'bike':'debt';
+    const x={amount:amount-fromReserve,categoryId:cat,subId:targetId,date,periodId:p.id,note:note||`Payment · ${label}`,merchant:'',method};
     tx.set(R(hid,'expenses',eid),{...x,rev:0,debtPayment:true,accountId,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
-    tx.set(R(hid,'periods',p.id,'summaries','debt'),{used:increment(x.amount),count:increment(1),subs:{[targetId]:increment(x.amount)}},{merge:true});
+    tx.set(R(hid,'periods',p.id,'summaries',cat),{used:increment(x.amount),count:increment(1),subs:{[targetId]:increment(x.amount)}},{merge:true});
     if(accountId)tx.set(R(hid,'accounts',accountId),{balance:increment(-amount)},{merge:true});
     if(kind==='pawn')tx.update(R(hid,'pawns',targetId),{principal:increment(-principal),principalPaid:increment(principal),interestPaid:increment(interest+renewal),feesPaid:increment(fees),pays:{...t.pays,[pid]:{date,principal,interest:interest+renewal}},...(redeem?{status:'redeemed',redeemedOn:date}:{}),...(fromReserve?{reserve:increment(-fromReserve)}:{})});
-    else tx.update(R(hid,'debts',targetId),{paid:increment(principal),interestPaid:increment(interest+renewal),feesPaid:increment(fees)});
+    else tx.update(R(hid,'debts',targetId),{...(cat==='bike'?{instalments:increment(1)}:{}),paid:increment(principal),interestPaid:increment(interest+renewal),feesPaid:increment(fees)});
     log(tx,hid,user,{entity:'debt',entityId:targetId,action:'payment',detail:`Paid ${fmt(amount)} on ${label}: principal ${fmt(principal)}, interest ${fmt(interest+renewal)}, fees ${fmt(fees)}`});
   });
 }
@@ -85,14 +87,31 @@ export function voidDebtPayment(hid,user,pay,reason){
     tx.update(R(hid,'debtPayments',pid),{voided:true,voidReason:reason,voidedBy:user.uid});
     if(exp&&!exp.deleted){
       tx.update(R(hid,'expenses',pay.expenseId),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(exp.rev||0)+1});
-      tx.set(R(hid,'periods',exp.periodId,'summaries','debt'),{used:increment(-exp.amount),count:increment(-1),subs:{[cur.debtId]:increment(-exp.amount)}},{merge:true});
+      tx.set(R(hid,'periods',exp.periodId,'summaries',exp.categoryId),{used:increment(-exp.amount),count:increment(-1),subs:{[cur.debtId]:increment(-exp.amount)}},{merge:true});
     }
     const back=cur.accountId||exp?.accountId;
     if(back)tx.set(R(hid,'accounts',back),{balance:increment(cur.amount)},{merge:true});
     const u={interestPaid:increment(-(cur.interest+cur.renewal)),feesPaid:increment(-cur.fees)};
     const {[pid]:gone,...pays}=t?.pays||{};
     if(cur.kind==='pawn')tx.update(R(hid,col,cur.debtId),{...u,principal:increment(cur.principal),principalPaid:increment(-cur.principal),pays,...(cur.redeem?{status:'active',redeemedOn:null}:{}),...(cur.fromReserve?{reserve:increment(cur.fromReserve)}:{})});
-    else tx.update(R(hid,col,cur.debtId),{...u,paid:increment(-cur.principal)});
+    else tx.update(R(hid,col,cur.debtId),{...u,paid:increment(-cur.principal),...(t?.type==='lease'?{instalments:increment(-1)}:{})});
     log(tx,hid,user,{entity:'debt',entityId:cur.debtId,action:'payment-voided',detail:`Voided payment of ${fmt(cur.amount)} dated ${cur.date}`,reason});
   });
+}
+
+// ---------- F-74, F-75, F-122: bike and housing goals ----------
+export function saveBikeCheck(hid,user,check){
+  const b=writeBatch(db);b.set(R(hid,'funds','bike'),{check},{merge:true});
+  log(b,hid,user,{entity:'fund',entityId:'bike',action:'check',detail:`Bike check: price ${fmt(check.price)}, advance ${fmt(check.advance)}, instalment ${fmt(check.instalment)} × ${check.term}`});return b.commit();
+}
+export function setGoalStatus(hid,user,fid,status){
+  const b=writeBatch(db);b.set(R(hid,'funds',fid),{status:status==='collecting'?null:status},{merge:true});
+  log(b,hid,user,{entity:'fund',entityId:fid,action:'status',detail:`${fid} status set to ${status}`});return b.commit();
+}
+export const buyBike=(hid,user,startDay,{amount,date,method,bike})=>drawFromFund(hid,user,startDay,{id:`bike-buy-${crypto.randomUUID().slice(0,8)}`,fid:'bike',amount,date,method,reason:`Bike purchase${bike?`: ${bike}`:''}`,setStatus:'purchased'});
+// One transaction: only the advance leaves the fund, and the lease is created with it.
+export function leaseBike(hid,user,startDay,v){
+  const id=`lease-${crypto.randomUUID().slice(0,8)}`;
+  const data={name:`Bike lease · ${v.company}`,creditor:v.company,type:'lease',total:v.financed,openingPaid:0,paid:0,status:'open',startDate:v.date,note:'',bike:v.bike||'',cashPrice:v.price||0,advance:v.advance,instalment:v.instalment,term:v.term,fees:v.fees||0,firstDue:v.firstDue,finance:Math.max(0,v.instalment*v.term-v.financed),totalPayable:v.advance+v.instalment*v.term+(v.fees||0),instalments:0};
+  return drawFromFund(hid,user,startDay,{id,fid:'bike',amount:v.advance,date:v.date,method:v.method,reason:`Lease advance: ${v.company}`,setStatus:'leased',lease:{id,data}});
 }
