@@ -2,9 +2,10 @@ import React,{useEffect,useState} from 'react';
 import {collection,onSnapshot,orderBy,query} from 'firebase/firestore';
 import {db} from '../firebase';
 import {savePawn,renewPawn,redeemPawn} from '../data';
-import {payDebt,saveQuote,setAside} from '../data3';
+import {payDebt,saveQuote,setAside,saveValuation} from '../data3';
 import {fmt} from '../lib/money';import {addMonths} from '../lib/dates';
 import {pawnStatus,accruedInterest,unpaidInterest,liveQuote,redemptionAmount,reservePlan,expectedRenewalInterest,defaultNextRenewal,buildIcs,pawnEvents} from '../lib/pawn';
+import {loanToValue} from '../lib/vault';
 import {saveFile} from '../lib/files';
 import {Sheet,Seg,fire,whole,digits} from './ui';
 
@@ -22,6 +23,7 @@ export default function Pawn({hid,user,startDay,today,pawns,methods,accounts=[]}
     {old.length>0&&<details className="card"><summary><b>Redeemed ({old.length})</b></summary>{old.map(p=><div key={p.id} className="row mu" style={{marginTop:6}}><span>{p.item} · {p.shop}</span><span>{p.redeemedOn||''}</span></div>)}</details>}
     {sheet?.t==='edit'&&<Edit p={sheet.p} today={today} onClose={()=>setSheet(null)} onSave={v=>{fire(savePawn(hid,user,sheet.p,v));setSheet(null);}}/>}
     {sheet?.t==='renew'&&<Renew p={sheet.p} today={today} methods={methods} accounts={accounts} onClose={()=>setSheet(null)} onSave={v=>{fire(renewPawn(hid,user,startDay,sheet.p,v));setSheet(null);}}/>}
+    {sheet?.t==='value'&&<Value p={sheet.p} today={today} onClose={()=>setSheet(null)} onSave={v=>{fire(saveValuation(hid,user,sheet.p,v));setSheet(null);}}/>}
     {sheet?.t==='aside'&&<Aside p={sheet.p} today={today} methods={methods} onClose={()=>setSheet(null)}
       onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await setAside(hid,user,startDay,sheet.p,{...v,id:sheet.id});setSheet(null);}catch(e){alert(e.message);}}}/>}
     {sheet?.t==='redeem'&&<Redeem p={sheet.p} today={today} methods={methods} accounts={accounts} onClose={()=>setSheet(null)}
@@ -44,7 +46,9 @@ function Card({p,today,hid,user,setSheet}){
     <div className="row"><span>To redeem today{liveQuote(p)?` (shop quote, ${p.quote.date})`:' (estimate)'}</span><b>{fmt(redemptionAmount(p,today))}</b></div>
     <div className="row"><span>Set aside for renewal</span><b>{fmt(reservePlan(p,today).saved)} of {fmt(reservePlan(p,today).target)}</b></div>
     <div className="row mu"><span>To set aside each month ({reservePlan(p,today).months} left)</span><span>{fmt(reservePlan(p,today).monthly)}</span></div>
+    {p.valuation&&(()=>{const l=loanToValue(redemptionAmount(p,today),p.valuation.value);return <div className="mu" style={{color:l?.high?'var(--over)':undefined}}>Valued {fmt(p.valuation.value)} on {p.valuation.date}{p.valuation.weight?` · ${p.valuation.weight} g`:''}{p.valuation.purity?` · ${p.valuation.purity}`:''} · loan-to-value {l?.pct}%{l?.high?' ⚠ close to or above the item\'s value':''}</div>;})()}
     <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}}>
+      <button className="ghost sm" onClick={()=>setSheet({t:'value',p})}>Valuation</button>
       <button className="ghost sm" onClick={()=>setSheet({t:'aside',p,id:crypto.randomUUID()})}>Set aside</button>
       <button className="ghost sm" onClick={()=>{const n=whole(prompt('Amount the pawn shop quotes to redeem (Rs.)'));if(n>0)fire(saveQuote(hid,user,p,n,today));}}>Shop quote</button>
       <button className="sm" onClick={()=>setSheet({t:'renew',p})}>Renew</button>
@@ -81,6 +85,15 @@ function Aside({p,today,methods,onSave,onClose}){
     <label className="mu">Amount (Rs.)<input inputMode="numeric" value={a} onChange={e=>setA(digits(e.target.value))}/></label>
     <input type="date" aria-label="Date" value={date} onChange={e=>setDate(e.target.value)}/>
     <button disabled={!(whole(a)>0)||!date} onClick={()=>onSave({amount:whole(a),date,method:methods[0]})}>Save</button></Sheet>;
+}
+function Value({p,today,onSave,onClose}){
+  const o=p.valuation||{},[value,setV]=useState(String(o.value||'')),[weight,setW]=useState(String(o.weight||'')),[purity,setP]=useState(o.purity||''),[date,setD]=useState(today);
+  return <Sheet title={`Value of ${p.item}`} onClose={onClose}>
+    <label className="mu">Estimated market value (Rs.)<input inputMode="numeric" value={value} onChange={e=>setV(digits(e.target.value))}/></label>
+    <label className="mu">Weight in grams (optional)<input inputMode="decimal" value={weight} onChange={e=>setW(e.target.value.replace(/[^\d.]/g,''))}/></label>
+    <input placeholder="Purity, for example 22K (optional)" value={purity} onChange={e=>setP(e.target.value)}/>
+    <label className="mu">Valuation date<input type="date" value={date} onChange={e=>setD(e.target.value)}/></label>
+    <button disabled={!(whole(value)>0)||!date} onClick={()=>onSave({value:whole(value),weight:+weight||0,purity:purity.trim(),date})}>Save</button></Sheet>;
 }
 function Edit({p,today,onSave,onClose}){
   const [shop,setShop]=useState(p?.shop||''),[ticket,setTicket]=useState(p?.ticket||''),[item,setItem]=useState(p?.item||''),[pr,setPr]=useState(String(p?.principal??'')),[rate,setRate]=useState(String(p?.rate??'')),[rp,setRp]=useState(p?.ratePeriod||'month'),

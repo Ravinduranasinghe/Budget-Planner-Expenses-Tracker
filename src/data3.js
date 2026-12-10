@@ -155,3 +155,18 @@ export function undoBillPayment(hid,user,x){
     log(tx,hid,user,{entity:'bill',entityId:rec?.billId||'',action:'payment-undone',detail:`Undid a bill payment of ${fmt(exp.amount)}`});
   });
 }
+
+// ---------- F-205, F-206 ----------
+export function saveDocument(hid,user,v){
+  const id=`doc-${crypto.randomUUID().slice(0,8)}`,b=writeBatch(db);
+  b.set(R(hid,'documents',id),{...v,removed:false,by:user.uid,byName:user.displayName||'',at:serverTimestamp()});
+  log(b,hid,user,{entity:'document',entityId:id,action:'add',detail:`Added document "${v.name}"`});return b.commit();
+}
+export function removeDocument(hid,user,d){
+  const b=writeBatch(db);b.update(R(hid,'documents',d.id),{removed:true});
+  log(b,hid,user,{entity:'document',entityId:d.id,action:'remove',detail:`Removed document "${d.name}" from the list`});return b.commit();
+}
+export function saveValuation(hid,user,pawn,valuation){
+  const b=writeBatch(db);b.update(R(hid,'pawns',pawn.id),{valuation});
+  log(b,hid,user,{entity:'pawn',entityId:pawn.id,action:'valuation',detail:`${pawn.item||'Pawn'}: valued at ${fmt(valuation.value)} on ${valuation.date}`});return b.commit();
+}

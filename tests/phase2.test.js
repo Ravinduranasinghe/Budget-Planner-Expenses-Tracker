@@ -326,6 +326,10 @@ describe('Phase 3a: debts and payments (F-110 to F-114, F-120, F-121)',()=>{
       debts:[{id:'l',type:'lease',creditor:'Co',instalment:30000,term:2,instalments:1,firstDue:'2026-12-20'}]},'2026-12-10');
     expect(ev.map(e=>e.date)).toEqual(['2026-12-05','2027-01-20','2027-02-05','2027-03-05','2027-09-01']);
     expect(C.dueWithin(ev,'2026-12-10',30)).toBe(3000);});
+  it('document expiry reminders and loan-to-value flag',async()=>{
+    const V=await import('../src/lib/vault.js'),d=[{id:'1',expiry:'2027-01-09'},{id:'2',expiry:'2027-03-01'},{id:'3',expiry:'2026-12-01'},{id:'4',expiry:'2026-12-11',removed:true}];
+    expect(V.expiring(d,'2026-12-10').map(x=>x.id)).toEqual(['3','1']);
+    expect(V.loanToValue(90,100)).toEqual({pct:90,high:true});expect(V.loanToValue(50,100).high).toBe(false);expect(V.loanToValue(1,0)).toBeNull();});
   it('payments are included in a ledger rebuild and match the summary',()=>{
     const ex=[{id:'debtpay-p1',amount:6000,categoryId:'debt',subId:'d1'}];expect(rebuild(ex).debt).toEqual({used:6000,count:1,subs:{d1:6000}});});
   it('pace, projection, interest saved, overview and priority',()=>{
