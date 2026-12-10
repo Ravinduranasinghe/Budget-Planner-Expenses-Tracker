@@ -7,7 +7,7 @@ import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from '.
 import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
-import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';
+import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';import {goalReminders} from './phase4/goals';
 import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
@@ -31,7 +31,7 @@ function Setup({user,onDone}){
     <p className="mu">{err}</p></main>;
 }
 
-const TITLES={vault:'Documents',calendar:'Calendar',bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds',accounts:'Accounts',split:'Split a purchase',reports:'Reports'};
+const TITLES={vault:'Documents',calendar:'Calendar',bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds and goals',accounts:'Accounts',split:'Split a purchase',reports:'Reports'};
 const TAB={vault:'more',calendar:'more',bills:'more',debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more',reports:'more'};
 
 function Home({user,hh,onSignOut,onSwitched}){
@@ -98,7 +98,8 @@ function Home({user,hh,onSignOut,onSwitched}){
   useEffect(()=>{if(view==='backup')findHouseholds(user.uid).then(setHouseholds).catch(()=>{});},[view]);
   const me=usersRaw[user.uid]||{};
   const billRows=useMemo(()=>occurrences(bills,billMonths,today),[bills,billMonths,today]),billDue=useMemo(()=>needsAction(billRows),[billRows]);
-  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today)}),[vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc]);
+  const goalNotes=useMemo(()=>goalReminders(funds,today),[funds,today]);
+  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today),goals:goalNotes}),[vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc,goalNotes]);
   const alerts=unreadCount(notes);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);

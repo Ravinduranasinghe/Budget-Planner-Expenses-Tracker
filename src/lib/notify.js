@@ -1,7 +1,7 @@
 // F-163: in-app notification list, built when the app opens (F-188: no server, so nothing is pushed).
 export const DEFAULT_PREFS={warn:true,over:true,partner:true,allocation:true,income:true};
 const ms=t=>t?.toMillis?.()??0;
-export function buildNotes({cats,sums,planned,income,log,me,names,prefs,lastSeen,setup,pending,fmt,status,pawns=[],lastVerifiedBackup,backupError,late=[],bills=[],docs=[],now=Date.now()}){
+export function buildNotes({cats,sums,planned,income,log,me,names,prefs,lastSeen,setup,pending,fmt,status,pawns=[],lastVerifiedBackup,backupError,late=[],bills=[],docs=[],goals=[],now=Date.now()}){
   const P={...DEFAULT_PREFS,...prefs},n=[],seen=ms(lastSeen);
   if(P.allocation&&planned>income)n.push({id:'alloc',kind:'alert',level:'over',title:'Allocated exceeds income',text:`Plan is ${fmt(planned-income)} above expected income.`});
   for(const c of cats){
@@ -14,6 +14,8 @@ export function buildNotes({cats,sums,planned,income,log,me,names,prefs,lastSeen
   for(const x of pawns)n.push({id:'pawn-'+x.p.id,kind:'alert',level:x.state==='overdue'?'over':'warn',title:x.state==='overdue'?`Pawn loan overdue: ${x.p.item||x.p.ticket}`:`Pawn renewal ${x.days===0?'today':`in ${x.days} day${x.days===1?'':'s'}`}: ${x.p.item||x.p.ticket}`,text:`${x.p.shop||'Pawn shop'}, renewal date ${x.p.renewalDate}. Renew or redeem it.`});
   for(const r of bills)n.push({id:'bill-'+r.key,kind:'alert',level:r.state==='missed'?'over':'warn',title:`${r.state==='missed'?'Bill missed':'Bill due'}: ${r.bill.name}`,text:`${fmt(r.left)} due ${r.due}.`});
   for(const d of docs)n.push({id:'doc-'+d.id,kind:'alert',level:'warn',title:`Document expiry: ${d.name}`,text:`Expiry date ${d.expiry}.`});
+  // F-68: a monthly nudge to refresh Bike and Housing estimates.
+  for(const g of goals)n.push({id:g.id,kind:g.kind||'alert',level:g.level||'warn',title:g.title,text:g.text});
   // F-182: both users are told when a backup failed or is older than 24 hours.
   if(backupError)n.push({id:'bk-err',kind:'alert',level:'over',title:'Last backup failed',text:backupError.reason});
   if(!lastVerifiedBackup||now-lastVerifiedBackup>864e5)n.push({id:'bk-old',kind:'alert',level:'warn',title:lastVerifiedBackup?'Backup is older than 24 hours':'No verified backup yet',text:'Open More, Backup and export, and tap Back up now.'});

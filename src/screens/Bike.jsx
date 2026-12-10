@@ -12,7 +12,7 @@ export function HousingStatus({hid,user,fund}){
 // F-74: nothing is committed until Buy or Lease is chosen.
 export default function Bike({hid,user,startDay,today,fund,monthly,methods}){
   const [sheet,setSheet]=useState(null);
-  const q=fund.check||{},bal=fund.balance||0,r=bikeCheck(q,bal,monthly),st=goalStatus(fund,q.price),done=st==='purchased'||st==='leased';
+  const q=fund.check||{},bal=fund.balance||0,r=bikeCheck(q,bal,monthly),st=goalStatus(fund,q.price||fund.estimate||0),done=st==='purchased'||st==='leased';
   const wait=m=>m===null?'the Bike line is empty':`about ${m} month${m===1?'':'s'} to go`;
   return <div className="sub" style={{marginTop:6}}>
     <div className="row"><span>Status</span><b>{LABEL[st]}</b></div>

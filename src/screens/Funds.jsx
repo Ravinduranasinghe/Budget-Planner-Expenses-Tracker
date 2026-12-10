@@ -1,8 +1,10 @@
 import React,{useState} from 'react';
 import {setFundOpening,adjustFund,transferContribution,revertContribution,drawFromFund,mapFundAccount,loadFundLedgers,repairFund} from '../data2';
+import {saveGoalEstimate,savePriceQuote,saveEmergencyTarget} from '../data5';
 import {fmt} from '../lib/money';
 import {BUCKETS,DRAW_TAGS,FUND_IDS,contributionRows,pendingTotal,runningLedger,avgContribution,suggestDraw,verifyFund} from '../lib/funds';
 import Bike,{HousingStatus} from './Bike';
+import {GoalPanel,EmergencyPanel} from './Goals';
 import {leaseDue} from '../lib/bike';
 import {Sheet,fire,whole,digits} from './ui';
 const bn=id=>BUCKETS.find(b=>b.id===id)?.name||id;
@@ -23,6 +25,9 @@ export default function Funds({hid,user,startDay,today,period,cats,funds,contrib
         <div className="row"><h2>{r.name}</h2><b>{fmt(f.balance||0)}</b></div>
         {saving&&<div className="sub">{BUCKETS.map(b=><div key={b.id} className="row mu"><span>{b.name}</span><span>{fmt(f.buckets?.[b.id]||0)}</span></div>)}</div>}
         <div className="mu">Average monthly contribution {fmt(avg)} · Held in {acc.find(a=>a.id===f.accountId)?.name||'no account'}{f.openingSet?'':' · opening balance not entered'}</div>
+        {saving&&<EmergencyPanel fund={f} cats={cats} entries={ledgers.savings||[]} today={today} onSaveTarget={v=>run(()=>saveEmergencyTarget(hid,user,v))}/>}
+        {(r.fundId==='bike'||r.fundId==='housing')&&<GoalPanel fid={r.fundId} name={r.name} fund={f} monthly={r.planned} entries={ledgers[r.fundId]||[]} today={today}
+          onSaveEstimate={v=>run(()=>saveGoalEstimate(hid,user,r.fundId,v))} onSaveQuote={v=>run(()=>savePriceQuote(hid,user,r.fundId,v))}/>}
         {r.fundId==='bike'&&<Bike hid={hid} user={user} startDay={startDay} today={today} fund={f} monthly={cats.find(c=>c.id==='bike')?.planned||0} methods={methods}/>}
         {r.fundId==='bike'&&leaseDue(debts)>0&&<p className="mu">{fmt(leaseDue(debts))} of the Bike line goes to the lease instalment; pay it under More › Debts.</p>}
         {r.fundId==='housing'&&<HousingStatus hid={hid} user={user} fund={f}/>}
