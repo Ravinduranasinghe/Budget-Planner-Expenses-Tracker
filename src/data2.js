@@ -115,6 +115,17 @@ export function reverseDraw(hid,user,x,reason){
     if(ls)tx.update(R(hid,'debts',exp.leaseId),{status:'closed'});
     const back=exp.amount-(exp.refunded||0);
     if(back>0)ent(tx,hid,user,x.fundId,fund||{},{id:`r-${x.id}-${(exp.rev||0)+1}`,amount:back,bucket:exp.bucket,type:'reversal',of:'withdrawal',date:exp.date,reason,extra:{reverses:`w-${x.id.replace(/^draw-/,'')}`}});
+    // F-67/F-79: keep the phase log and the sinking item in step with the reversed money.
+    if(exp.materialId){
+      const phases=(fund?.phases||[]).map(p=>({...p,items:(p.items||[]).filter(m=>m.id!==exp.materialId)}));
+      tx.set(R(hid,'funds',exp.fundId),{phases},{merge:true});
+    }
+    if(exp.sinkingId){
+      const items=(fund?.sinking||[]).map(m=>m.id===exp.sinkingId
+        ?{...m,saved:Math.max(0,(m.saved||0)+back),paid:Math.max(0,(m.paid||0)-back),done:false,paidOn:null}
+        :m);
+      tx.set(R(hid,'funds','savings'),{sinking:items},{merge:true});
+    }
     if(exp.setStatus)tx.set(R(hid,'funds',x.fundId),{status:null},{merge:true});
     tx.update(R(hid,'expenses',x.id),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(exp.rev||0)+1});
     acct(tx,hid,exp.accountId,back);

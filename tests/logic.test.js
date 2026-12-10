@@ -39,6 +39,7 @@ describe('F-163 notifications',()=>{
   it('respects per-user preferences',()=>{expect(buildNotes({...base,prefs:{warn:false,over:false}})).toEqual([]);});
   it('flags allocation above income and skipped setup',()=>{const n=buildNotes({...base,planned:301,setup:{midMonth:'skipped'}}).map(x=>x.id);expect(n).toContain('alloc');expect(n).toContain('setup-mid');});
   it('adds the monthly goal estimate reminder',()=>{const n=buildNotes({...base,goals:[{id:'goal-bike',kind:'alert',level:'warn',title:'Refresh the Bike estimate',text:'Old estimate'}]}).map(x=>x.id);expect(n).toContain('goal-bike');});
+  it('adds sinking-fund reminders',()=>{const n=buildNotes({...base,sinking:[{id:'sink-av',kind:'alert',level:'warn',title:'Sinking fund due: Avurudu',text:'Rs. 5,000 still to save'}]}).map(x=>x.id);expect(n).toContain('sink-av');});
   it('partner changes are unread only after lastSeen; own changes are hidden',()=>{
     const t=ms=>({toMillis:()=>ms});
     const log=[{id:'1',by:'u2',at:t(2000),entity:'expense',action:'edit'},{id:'2',by:'u1',at:t(3000),entity:'expense',action:'edit'},{id:'3',by:'u2',at:t(500),entity:'category',action:'add'}];

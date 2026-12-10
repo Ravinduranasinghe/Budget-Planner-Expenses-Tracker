@@ -127,6 +127,17 @@ describe('draws from a fund (F-69, F-70, F-176)',()=>{
     await D.reverseDraw(H,user,{id:'draw-d1',fundId:'savings'},'entered twice');
     expect(st('funds/savings')).toMatchObject({balance:60000,buckets:{'s-emg':50000}});expect(st('expenses/draw-d1').deleted).toBe(true);
     await expect(D.reverseDraw(H,user,{id:'draw-d1',fundId:'savings'},'again')).rejects.toThrow(/already reversed/);expect(st('funds/savings').balance).toBe(60000);});
+  it('reversing a sinking or material draw keeps the fund detail in step',async()=>{
+    S.store['households/h/funds/savings']={balance:80000,n:3,buckets:{'s-ann':30000},sinking:[{id:'s1',name:'Insurance',target:30000,saved:0,paid:20000,done:false}]};
+    S.store['households/h/expenses/draw-sink-x']={amount:20000,categoryId:'funded',fundId:'savings',bucket:'s-ann',sinkingId:'s1',deleted:false,rev:0};
+    await D.reverseDraw(H,user,{id:'draw-sink-x',fundId:'savings'},'wrong item');
+    expect(st('funds/savings')).toMatchObject({balance:100000,buckets:{'s-ann':50000}});
+    expect(st('funds/savings').sinking[0]).toMatchObject({saved:20000,paid:0,done:false});
+    S.store['households/h/funds/housing']={balance:300000,n:2,phases:[{id:'p1',name:'Walls',items:[{id:'m1',amount:200000}]}]};
+    S.store['households/h/expenses/draw-m1']={amount:200000,categoryId:'funded',fundId:'housing',materialId:'m1',deleted:false,rev:0};
+    await D.reverseDraw(H,user,{id:'draw-m1',fundId:'housing'},'wrong entry');
+    expect(st('funds/housing').balance).toBe(500000);
+    expect(st('funds/housing').phases[0].items).toEqual([]);});
 });
 
 describe('accounts, transfers and reconciliation (F-131 to F-134)',()=>{
