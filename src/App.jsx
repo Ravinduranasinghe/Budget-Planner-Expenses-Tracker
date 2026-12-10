@@ -7,7 +7,7 @@ import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from '.
 import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
-import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';import {goalReminders} from './phase4/goals';import {sinkingReminders} from './phase4/sinking';import Period from './screens/Period';
+import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays,addDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';import {goalReminders} from './phase4/goals';import {sinkingReminders} from './phase4/sinking';import {healthIssues,buildDigest,weekKey} from './phase4/health';import Health from './screens/Health';import DigestCard from './screens/Digest';import Period from './screens/Period';
 import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
@@ -31,8 +31,8 @@ function Setup({user,onDone}){
     <p className="mu">{err}</p></main>;
 }
 
-const TITLES={vault:'Documents',calendar:'Calendar',bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds and goals',accounts:'Accounts',split:'Split a purchase',reports:'Reports',period:'Month close'};
-const TAB={vault:'more',calendar:'more',bills:'more',debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more',reports:'more',period:'more'};
+const TITLES={vault:'Documents',calendar:'Calendar',bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds and goals',accounts:'Accounts',split:'Split a purchase',reports:'Reports',period:'Month close',health:'Health check'};
+const TAB={vault:'more',calendar:'more',bills:'more',debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more',reports:'more',period:'more',health:'more'};
 
 function Home({user,hh,onSignOut,onSwitched}){
   const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]),[sources,setSources]=useState([]),[receipts,setReceipts]=useState([]),[tpl,setTpl]=useState([]),[pawns,setPawns]=useState([]),[list,setList]=useState(null),[listItems,setListItems]=useState([]),[households,setHouseholds]=useState([]);
@@ -42,6 +42,10 @@ function Home({user,hh,onSignOut,onSwitched}){
   const [H,setH]=useState(hh),[hReady,setHReady]=useState(false),[period,setPeriod]=useState(undefined);
   const [modal,setModal]=useState(null),[f,setF]=useState(EMPTY),[view,setView]=useState('home'),[invite,setInvite]=useState(hh.inviteCode||''),[pending,setPending]=useState(false),[undo,setUndo]=useState(null),[q,setQ]=useState('');
   const startDay=H.startDay||1,today=todayColombo(),p=useMemo(()=>periodFor(today,startDay),[today,startDay]);
+  const week=weekKey(today);
+  const [digestHidden,setDigestHidden]=useState(()=>{try{return localStorage.getItem(`digest-week-${hh.id}`)===week}catch{return false}});
+  useEffect(()=>{try{setDigestHidden(localStorage.getItem(`digest-week-${hh.id}`)===week)}catch{}},[week,hh.id]);
+  const hideDigest=()=>{try{localStorage.setItem(`digest-week-${hh.id}`,week)}catch{};setDigestHidden(true)};
   const dev=useMemo(deviceInfo,[]),started=useRef('');
   useEffect(()=>{
     const base=['households',hh.id];
@@ -78,7 +82,7 @@ function Home({user,hh,onSignOut,onSwitched}){
     return()=>u.forEach(f=>f());
   },[view,hh.id]);
   useEffect(()=>{if(view!=='debts')return;return onSnapshot(query(collection(db,'households',hh.id,'debtPayments'),orderBy('at','desc'),limit(60)),s=>setDebtPays(s.docs.map(d=>({id:d.id,...d.data()}))));},[view,hh.id]);
-  useEffect(()=>{if(view!=='accounts'&&view!=='period')return;return onSnapshot(query(collection(db,'households',hh.id,'reconciliations'),orderBy('at','desc'),limit(10)),s=>setRecs(s.docs.map(d=>({id:d.id,...d.data()}))));},[view,hh.id]);
+  useEffect(()=>{if(view!=='accounts'&&view!=='period'&&view!=='health')return;return onSnapshot(query(collection(db,'households',hh.id,'reconciliations'),orderBy('at','desc'),limit(10)),s=>setRecs(s.docs.map(d=>({id:d.id,...d.data()}))));},[view,hh.id]);
   // F-161: register this device (at most every 10 minutes while visible) and honour a sign-out from the other phone.
   useEffect(()=>{const t=()=>touchDevice(hh.id,user.uid,dev).catch(()=>{});t();const i=setInterval(()=>document.visibilityState==='visible'&&t(),6e5);return()=>clearInterval(i);},[]);
   useEffect(()=>{if(devices.find(d=>d.id===dev.id)?.revoked){resetDevice();clearPin();onSignOut();}},[devices]);
@@ -104,6 +108,10 @@ function Home({user,hh,onSignOut,onSwitched}){
   const alerts=unreadCount(notes);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);
+  const online=typeof navigator==='undefined'||navigator.onLine!==false;
+  const health=useMemo(()=>healthIssues({cats,period,today,bills:billDue,contributions:contribRows,funds,accounts,recs,H,pending,online}),[cats,period,today,billDue,contribRows,funds,accounts,recs,H,pending,online]);
+  const billSoon=useMemo(()=>occurrences(bills,billMonths,today,addDays(today,14).slice(0,7)).filter(r=>r.days>=0&&r.days<=14&&r.left>0&&r.state!=='paid'&&r.state!=='skipped'),[bills,billMonths,today]);
+  const digest=useMemo(()=>buildDigest({period,cats,sums,dueRows:billSoon,pending,online,lastBackupError:H.lastBackupError,lastVerifiedBackup:H.lastVerifiedBackup,today}),[period,cats,sums,billSoon,pending,online,H.lastBackupError,H.lastVerifiedBackup,today]);
   const subName=(cid,sid)=>allCats.find(c=>c.id===cid)?.subs?.find(s=>s.id===sid)?.name||debts.find(d=>d.id===sid)?.name||pawns.find(w=>w.id===sid)?.item||sid;
   const methods=H.methods?.length?H.methods:METHODS,recent=useMemo(()=>recentCategories(exps),[exps]);
   const shown=filterExpenses(exps,f).filter(x=>!q||`${x.note} ${x.merchant} ${name(x.categoryId)} ${x.method} ${x.amount}`.toLowerCase().includes(q.toLowerCase()));
@@ -116,7 +124,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   const head=<><h1>{view==='home'?p.label:TITLES[view]}</h1>{nav}{TAB[view]&&<button className="ghost sm" onClick={()=>setView('more')}>‹ More</button>}</>;
 
   const expMap=Object.fromEntries(exps.map(e=>[e.id,e]));
-  if(view==='more')return <main>{head}<More onGo={setView} badge={{bills:billDue.length,backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0}}/></main>;
+  if(view==='more')return <main>{head}<More onGo={setView} badge={{bills:billDue.length,backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0,health:health.length}}/></main>;
   if(view==='debts')return <main>{head}<Debts hid={hh.id} user={user} startDay={startDay} today={today} debts={debts} pawns={pawns} payments={debtPays} methods={methods} accounts={accounts.filter(a=>!a.archived)}/></main>;
   if(view==='bills')return <main>{head}<Bills hid={hh.id} user={user} startDay={startDay} today={today} bills={bills} rows={billRows} cats={cats} accounts={accounts.filter(a=>!a.archived)} methods={methods}/></main>;
   if(view==='calendar')return <main>{head}<Calendar today={today} bills={bills} billMonths={billMonths} pawns={pawns} debts={debts} vault={vault} funds={funds} onGo={setView}/></main>;
@@ -124,6 +132,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   if(view==='funds')return <main>{head}<Funds hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} funds={funds} contribs={contribs} ledgers={ledgers} accounts={accounts} methods={methods} debts={debts}/></main>;
   if(view==='accounts')return <main>{head}<Accounts hid={hh.id} user={user} today={today} H={H} accounts={accounts} funds={{...funds,pawnReserves:{balance:pawns.reduce((s,w)=>s+(w.reserve||0),0)}}} recs={recs}/></main>;
   if(view==='reports')return <main>{head}<Reports hid={hh.id} startDay={startDay} today={today} period={p} cats={cats} allCats={allCats} funds={funds} accounts={accounts} debts={debts} pawns={pawns} bills={bills} billMonths={billMonths} sources={sources} contribs={contribs}/></main>;
+  if(view==='health')return <main>{head}<Health issues={health} today={today} period={period} onGo={setView}/></main>;
   if(view==='period')return <main>{head}<Period hid={hh.id} user={user} startDay={startDay} today={today} period={period} p={p} cats={cats} allCats={allCats} sums={sums} income={inc} receipts={receipts} bills={bills} billMonths={billMonths} contribRows={contribRows} funds={funds} accounts={accounts} debts={debts} pawns={pawns} H={H} recs={recs} onGo={setView}/></main>;
   if(view==='split')return <main>{head}<Split hid={hh.id} user={user} startDay={startDay} today={today} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} onDone={()=>setView('home')}/></main>;
   if(view==='income')return <main>{head}<Income hid={hh.id} user={user} period={p} summary={inc} users={users} today={today}/></main>;
@@ -146,6 +155,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   return <main>
     {head}
     <p className="mu">{p.start} → {p.end} · {left} days left · {pending?'Saved on this device, syncing…':'Synced'}</p>
+    {period&&!digestHidden&&<DigestCard digest={digest} onGo={setView} onHide={hideDigest}/>}
     {soon.map(x=><div key={x.p.id} className={`warnbox ${x.state==='overdue'?'overbox':''}`} role="alert"><b>{x.state==='overdue'?`Pawn loan OVERDUE by ${-x.days} day${x.days===-1?'':'s'}`:x.days===0?'Pawn renewal is TODAY':`Pawn renewal in ${x.days} day${x.days===1?'':'s'}`}</b>: {x.p.item||x.p.ticket} at {x.p.shop||'pawn shop'}, {x.p.renewalDate}. <button className="ghost sm" onClick={()=>setView('pawn')}>Open</button></div>)}
     {debts.filter(d=>isLiveLease(d)&&nextDue(d)&&diffDays(nextDue(d),today)<=7).map(d=><div key={d.id} className={`warnbox ${nextDue(d)<today?'overbox':''}`} role="alert">Lease instalment {fmt(d.instalment)} {nextDue(d)<today?'was':'is'} due {nextDue(d)}. <button className="ghost sm" onClick={()=>setView('debts')}>Open</button></div>)}
     {billDue.length>0&&<div className={`warnbox ${billDue.some(r=>r.state==='missed')?'overbox':''}`} role="alert">Bills to pay: {billDue.map(r=>`${r.bill.name} (${r.state==='missed'?'missed ':''}${r.due})`).join(', ')}. <button className="ghost sm" onClick={()=>setView('bills')}>Open</button></div>}

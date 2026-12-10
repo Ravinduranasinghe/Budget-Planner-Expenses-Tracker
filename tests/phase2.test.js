@@ -158,7 +158,8 @@ describe('accounts, transfers and reconciliation (F-131 to F-134)',()=>{
     await expect(D.reconcile(H,user,'a',{real:9500,adjust:true,reason:'',date:'2026-12-10'})).rejects.toThrow(/reason/);expect(st('accounts/a').balance).toBe(10000);
     await D.reconcile(H,user,'a',{real:9500,adjust:true,reason:'Bank fee',date:'2026-12-10'});
     const recs=Object.entries(S.store).filter(([k])=>k.includes('/reconciliations/')).map(([,v])=>v);
-    expect(recs).toHaveLength(2);expect(recs.find(r=>r.diff===-500)).toMatchObject({calculated:10000,real:9500,adjusted:true,reason:'Bank fee',by:'u1'});expect(st('accounts/a').balance).toBe(9500);});
+    expect(recs).toHaveLength(2);expect(recs.find(r=>r.diff===-500)).toMatchObject({calculated:10000,real:9500,adjusted:true,reason:'Bank fee',by:'u1'});expect(st('accounts/a').balance).toBe(9500);
+    expect(st('accounts/a')).toMatchObject({lastReconciledAt:'TS',lastReconciledDate:'2026-12-10'});});
   it('expenses linked to an account move its balance, including edit, delete and restore',async()=>{
     S.store['households/h/accounts/a']={balance:10000};
     const x=D1.addExpense(H,user,25,{id:'e1',amount:2000,categoryId:'food',date:'2026-12-09',method:'Card',accountId:'a'});await new Promise(r=>setTimeout(r));

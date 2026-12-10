@@ -163,7 +163,7 @@ export function reconcile(hid,user,accountId,{real,adjust,reason,date}){
     const calculated=a.balance||0,diff=real-calculated;
     if(adjust&&diff!==0&&!String(reason||'').trim())throw new Error('A reason is required for an adjustment');
     tx.set(R(hid,'reconciliations',id),{accountId,accountName:a.name,date,calculated,real,diff,adjusted:!!(adjust&&diff!==0),reason:reason||'',...who(user),at:serverTimestamp()});
-    if(adjust&&diff!==0)tx.set(R(hid,'accounts',accountId),{balance:real},{merge:true});
+    tx.set(R(hid,'accounts',accountId),{lastReconciledAt:serverTimestamp(),lastReconciledDate:date,...(adjust&&diff!==0?{balance:real}:{})},{merge:true});
     log(tx,hid,user,{entity:'account',entityId:accountId,action:'reconcile',detail:`${a.name}: real ${fmt(real)}, calculated ${fmt(calculated)}, difference ${diff>=0?'+':'−'}${fmt(Math.abs(diff))}${adjust&&diff!==0?' (adjusted)':''}`,reason:reason||''});
   });
 }
