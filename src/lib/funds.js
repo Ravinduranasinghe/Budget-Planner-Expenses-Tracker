@@ -61,10 +61,32 @@ export const reconcileDiff=(calculated,real)=>real-calculated; // F-133
 export function refundCheck(exp,amount){
   if(!exp||exp.deleted)throw new Error('This expense was deleted');
   if(isFundLinked(exp)&&!exp.fundId)throw new Error('Contributions and opening entries cannot be refunded; reverse them instead');
-  const left=exp.amount-(exp.refunded||0);
+  const left=exp.amount-(exp.refunded||0)-(exp.repaid||0); // F-71: money already paid back into the fund cannot be refunded again
   if(!Number.isInteger(amount)||amount<=0)throw new Error('Enter a refund amount');
   if(amount>left)throw new Error(`Only ${left} is left to refund`);
   return {refunded:(exp.refunded||0)+amount,left:left-amount,full:left-amount===0};
+}
+// F-71: a draw can be paid back into the fund it came from, in part or in full, as often as needed.
+// A repayment is one ledger entry plus a `repaid` total on the draw. It is never income and never spending.
+export const repaymentLedgerId=id=>`rp-${id}`;
+export const drawLeft=exp=>Math.max(0,exp.amount-(exp.refunded||0)-(exp.repaid||0));
+export function repayCheck(exp,amount){
+  if(!exp||exp.deleted)throw new Error('This draw was reversed');
+  if(!exp.fundId||exp.categoryId!==FUNDED)throw new Error('Only a draw from a fund can be repaid');
+  if(exp.materialId||exp.sinkingId||exp.leaseId||exp.setStatus)throw new Error('This draw paid for a purchase, lease or sinking item. Reverse it instead of repaying it');
+  const left=drawLeft(exp);
+  if(!Number.isInteger(amount)||amount<=0)throw new Error('Enter a repayment amount');
+  if(amount>left)throw new Error(`Only ${left} is still to repay`);
+  return {repaid:(exp.repaid||0)+amount,left:left-amount,full:left-amount===0};
+}
+// Draws still to repay, worked out from a fund's ledger entries, newest first. Reversed draws are skipped; refunds count as paid back.
+export function drawsToRepay(entries){
+  const list=entries||[];
+  const reversed=new Set(list.filter(e=>e.type==='reversal'&&e.of==='withdrawal').map(e=>e.reverses));
+  return list.filter(e=>e.type==='withdrawal'&&e.expenseId&&!reversed.has(e.id)).map(w=>{
+    const back=list.filter(r=>r.expenseId===w.expenseId&&(r.type==='repayment'||r.type==='refund')).reduce((s,r)=>s+r.amount,0);
+    return {...w,drawn:-w.amount,left:Math.max(0,-w.amount-back)};
+  }).filter(w=>w.left>0).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 }
 // Split payment: the lines must add up to the total exactly.
 export function splitCheck(total,lines){

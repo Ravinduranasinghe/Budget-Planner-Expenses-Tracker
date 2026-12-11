@@ -1,9 +1,9 @@
 import React,{useState} from 'react';
-import {setFundOpening,adjustFund,transferContribution,revertContribution,drawFromFund,mapFundAccount,loadFundLedgers,repairFund} from '../data2';
+import {setFundOpening,adjustFund,transferContribution,revertContribution,drawFromFund,repayDraw,mapFundAccount,loadFundLedgers,repairFund} from '../data2';
 import {saveGoalEstimate,savePriceQuote,saveEmergencyTarget} from '../data5';
 import {saveHousingPhase,removeHousingPhase,addMaterialPurchase,removeMaterialPurchase,saveSinkingItem,allocateSinking,paySinkingItem} from '../data6';
 import {fmt} from '../lib/money';
-import {BUCKETS,DRAW_TAGS,FUND_IDS,contributionRows,pendingTotal,runningLedger,avgContribution,suggestDraw,verifyFund} from '../lib/funds';
+import {BUCKETS,DRAW_TAGS,FUND_IDS,contributionRows,pendingTotal,runningLedger,avgContribution,suggestDraw,verifyFund,drawsToRepay} from '../lib/funds';
 import Bike,{HousingStatus} from './Bike';
 import {GoalPanel,EmergencyPanel} from './Goals';
 import {HousingPhases} from './Housing';
@@ -11,7 +11,7 @@ import {SinkingPanel} from './Sinking';
 import {leaseDue} from '../lib/bike';
 import {Sheet,fire,whole,digits} from './ui';
 const bn=id=>BUCKETS.find(b=>b.id===id)?.name||id;
-const TYPE={opening:'Opening',contribution:'Contribution',withdrawal:'Draw',adjustment:'Adjustment',reversal:'Reversal',refund:'Refund'};
+const TYPE={opening:'Opening',contribution:'Contribution',withdrawal:'Draw',adjustment:'Adjustment',reversal:'Reversal',refund:'Refund',repayment:'Repayment'};
 const online=()=>navigator.onLine;
 const run=async(p,done)=>{if(!online()){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){alert(e.message);}};
 
@@ -23,7 +23,7 @@ export default function Funds({hid,user,startDay,today,period,cats,funds,contrib
   const check=async()=>{if(!online())return alert('This needs a connection.');setChk({busy:true});try{const L=await loadFundLedgers(hid,FUND_IDS);setChk({res:FUND_IDS.map(id=>({id,...verifyFund(L[id].fund,L[id].entries),entries:L[id].entries}))});}catch(e){setChk({err:e.message});}};
   return <>
     {pend>0&&<div className="warnbox">Pending contributions this period: {fmt(pend)}. Only Transferred contributions count as used and add to the fund.</div>}
-    {rows.map(r=>{const f=funds[r.fundId]||{},led=runningLedger(ledgers[r.fundId]||[]),saving=r.fundId==='savings',avg=avgContribution(led);
+    {rows.map(r=>{const f=funds[r.fundId]||{},led=runningLedger(ledgers[r.fundId]||[]),saving=r.fundId==='savings',avg=avgContribution(led),owed=drawsToRepay(led);
       return <div key={r.fundId} className="card">
         <div className="row"><h2>{r.name}</h2><b>{fmt(f.balance||0)}</b></div>
         {saving&&<div className="sub">{BUCKETS.map(b=><div key={b.id} className="row mu"><span>{b.name}</span><span>{fmt(f.buckets?.[b.id]||0)}</span></div>)}</div>}
@@ -49,6 +49,7 @@ export default function Funds({hid,user,startDay,today,period,cats,funds,contrib
           {!f.openingSet&&<button className="ghost sm" onClick={()=>setSheet({t:'open',r})}>Opening balance</button>}
           <button className="ghost sm" onClick={()=>setSheet({t:'adj',r})}>Adjust</button>
           {acc.length>0&&<select aria-label={`Account holding ${r.name}`} style={{width:'auto',minHeight:36}} value={f.accountId||''} onChange={e=>run(mapFundAccount(hid,user,r.fundId,e.target.value))}><option value="">Held in…</option>{acc.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}</div>
+        {owed.length>0&&<div className="sub"><div className="mu">Drawn and not yet repaid</div>{owed.map(w=><div key={w.id} className="row mu"><span>{w.date} · {w.reason||'Draw'} · {fmt(w.left)} of {fmt(w.drawn)} left</span><button className="ghost sm" onClick={()=>setSheet({t:'repay',fid:r.fundId,w})}>Repay</button></div>)}</div>}
         <details><summary className="mu">Ledger ({led.length})</summary>
           {led.length===0&&<p className="mu">No entries yet.</p>}
           {[...led].reverse().slice(0,30).map(e=><div key={e.id} className="row mu" style={{padding:'3px 0'}}><span>{e.date} · {TYPE[e.type]||e.type}{e.bucket?` · ${bn(e.bucket)}`:''}{e.reason?` · ${e.reason}`:''}</span><span>{e.amount>0?'+':'−'}{fmt(Math.abs(e.amount))} → {fmt(e.running)}</span></div>)}</details>
@@ -61,6 +62,7 @@ export default function Funds({hid,user,startDay,today,period,cats,funds,contrib
     {sheet?.t==='draw'&&<Draw fid={sheet.fid} funds={funds} cats={cats} acc={acc} methods={methods} today={today} onClose={()=>setSheet(null)} onSave={v=>run(drawFromFund(hid,user,startDay,{id:crypto.randomUUID(),...v}),()=>setSheet(null))}/>}
     {sheet?.t==='open'&&<Opening r={sheet.r} acc={acc} today={today} onClose={()=>setSheet(null)} onSave={v=>run(setFundOpening(hid,user,sheet.r.fundId,v),()=>setSheet(null))}/>}
     {sheet?.t==='adj'&&<Adjust r={sheet.r} today={today} onClose={()=>setSheet(null)} onSave={v=>run(adjustFund(hid,user,sheet.r.fundId,v),()=>setSheet(null))}/>}
+    {sheet?.t==='repay'&&<Repay w={sheet.w} acc={acc} today={today} onClose={()=>setSheet(null)} onSave={v=>run(repayDraw(hid,user,sheet.fid,sheet.w.expenseId,v),()=>setSheet(null))}/>}
   </>;
 }
 const BucketPick=({v,set})=><select aria-label="Part of Savings" value={v} onChange={e=>set(e.target.value)}>{BUCKETS.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>;
@@ -88,6 +90,19 @@ function Draw({fid,funds,cats,acc,methods,today,onSave,onClose}){
     <input type="date" aria-label="Date" value={d} onChange={e=>setD(e.target.value)}/>
     {short&&<div className="warnbox overbox" role="alert">Not enough in {name(f)}{f==='savings'&&b?` (${bn(b)})`:''}. {sug?`${name(sug.fundId)}${sug.bucket?` (${bn(sug.bucket)})`:''} can cover it.`:'No fund can cover this amount.'}</div>}
     <button disabled={!(n>0)||!why.trim()||short} onClick={()=>onSave({fid:f,bucket:f==='savings'?b:null,amount:n,reason:why.trim(),tag,method:m,date:d})}>Draw {n>0?fmt(n):''}</button></Sheet>;
+}
+// F-71: pay a draw back into the fund it came from, in part or in full.
+function Repay({w,acc,today,onSave,onClose}){
+  const [a,setA]=useState(String(w.left)),[from,setFrom]=useState(''),[why,setWhy]=useState(''),[d,setD]=useState(today);
+  const n=whole(a),over=n>w.left;
+  return <Sheet title="Repay a draw" onClose={onClose}>
+    <p className="mu">Puts money back into the fund. It is not income and not spending. {fmt(w.left)} of the {fmt(w.drawn)} drawn is still to repay.</p>
+    <input inputMode="numeric" aria-label="Amount repaid (Rs.)" placeholder="Amount (Rs.)" value={a} onChange={e=>setA(digits(e.target.value))}/>
+    {acc.length>0&&<select aria-label="Paid from account" value={from} onChange={e=>setFrom(e.target.value)}><option value="">Paid from (optional)</option>{acc.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+    <input placeholder="Note (optional)" value={why} onChange={e=>setWhy(e.target.value)}/>
+    <input type="date" aria-label="Date" value={d} onChange={e=>setD(e.target.value)}/>
+    {over&&<div className="warnbox overbox" role="alert">Only {fmt(w.left)} is still to repay.</div>}
+    <button disabled={!(n>0)||over||!d} onClick={()=>onSave({amount:n,fromAccountId:from||null,reason:why.trim(),date:d})}>Repay {n>0&&!over?fmt(n):''}</button></Sheet>;
 }
 function Opening({r,acc,today,onSave,onClose}){
   const [a,setA]=useState(''),[bk,setBk]=useState({}),[ac,setAc]=useState(''),[d,setD]=useState(today);

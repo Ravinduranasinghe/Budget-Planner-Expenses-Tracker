@@ -3,7 +3,7 @@
 import {doc,collection,runTransaction,writeBatch,increment,serverTimestamp,getDocsFromServer,getDocFromServer} from 'firebase/firestore';
 import {db} from './firebase';
 import {periodFor} from './lib/period';import {fmt} from './lib/money';
-import {post,contributionId,contribExpenseId,drawExpenseId,FUNDED,refundCheck,splitCheck,BUCKETS} from './lib/funds';
+import {post,contributionId,contribExpenseId,drawExpenseId,FUNDED,refundCheck,splitCheck,BUCKETS,repayCheck,repaymentLedgerId} from './lib/funds';
 const R=(hid,...p)=>doc(db,'households',hid,...p);
 const sumRef=(hid,pid,cid)=>R(hid,'periods',pid,'summaries',cid);
 const log=(w,hid,user,e)=>w.set(doc(collection(db,'households',hid,'history')),{by:user.uid,at:serverTimestamp(),...e});
@@ -113,7 +113,7 @@ export function reverseDraw(hid,user,x,reason){
     const ls=exp.leaseId?await read(tx,R(hid,'debts',exp.leaseId)):null;
     if(ls?.paid>0||ls?.instalments>0)throw new Error('Instalments are already paid on this lease. Void them first.');
     if(ls)tx.update(R(hid,'debts',exp.leaseId),{status:'closed'});
-    const back=exp.amount-(exp.refunded||0);
+    const back=exp.amount-(exp.refunded||0)-(exp.repaid||0); // F-71: what was already paid back into the fund is not returned twice
     if(back>0)ent(tx,hid,user,x.fundId,fund||{},{id:`r-${x.id}-${(exp.rev||0)+1}`,amount:back,bucket:exp.bucket,type:'reversal',of:'withdrawal',date:exp.date,reason,extra:{reverses:`w-${x.id.replace(/^draw-/,'')}`}});
     // F-67/F-79: keep the phase log and the sinking item in step with the reversed money.
     if(exp.materialId){
@@ -130,6 +130,22 @@ export function reverseDraw(hid,user,x,reason){
     tx.update(R(hid,'expenses',x.id),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(exp.rev||0)+1});
     acct(tx,hid,exp.accountId,back);
     log(tx,hid,user,{entity:'fund',entityId:x.fundId,action:'draw-reversed',detail:`Draw of ${fmt(exp.amount)} from ${x.fundId} reversed`,reason});
+  });
+}
+
+// ---------- F-71: repay a draw (the money goes back into the fund it came from; never income, never spending) ----------
+export function repayDraw(hid,user,fid,expenseId,{id=crypto.randomUUID(),amount,date,reason='',fromAccountId=null}){
+  const lid=repaymentLedgerId(id);
+  return runTransaction(db,async tx=>{
+    const [exp,dup,fund]=await Promise.all([read(tx,R(hid,'expenses',expenseId)),read(tx,R(hid,'funds',fid,'ledger',lid)),read(tx,R(hid,'funds',fid))]);
+    if(dup)throw new Error('This repayment was already saved.');
+    if(exp&&exp.fundId!==fid)throw new Error('This draw belongs to a different fund.');
+    const c=repayCheck(exp,amount),toAccountId=fund?.accountId||exp.accountId||null;
+    ent(tx,hid,user,fid,fund||{},{id:lid,amount,bucket:exp.bucket||null,type:'repayment',of:'withdrawal',date,reason:reason||'Repayment',extra:{expenseId,repaymentId:id}});
+    tx.update(R(hid,'expenses',expenseId),{repaid:c.repaid,rev:(exp.rev||0)+1});
+    if(fromAccountId&&fromAccountId!==toAccountId)acct(tx,hid,fromAccountId,-amount);
+    if(toAccountId&&toAccountId!==fromAccountId)acct(tx,hid,toAccountId,amount);
+    log(tx,hid,user,{entity:'fund',entityId:fid,action:'repayment',detail:`${fmt(amount)} repaid to ${fid}${exp.bucket?` (${bucketName(exp.bucket)})`:''}${c.full?' (draw fully repaid)':`, ${fmt(c.left)} still to repay`}`,reason});
   });
 }
 
