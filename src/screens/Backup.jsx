@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {collectAll,recordBackup,restoreHousehold,setActiveHousehold} from '../data';
 import {driveToken,backupToDrive,listBackups,loadBackup} from '../lib/drive';
-import {makeBackup,csvFiles,isOlderThan,SCHEMA} from '../lib/backup';
+import {makeBackup,csvFiles,isOlderThan} from '../lib/backup';import {migrateBackup,schemaOf} from '../lib/migrate';
 import {makeZip} from '../lib/zip';import {saveFile} from '../lib/files';
 import {Sheet,fire} from './ui';
 
@@ -38,7 +38,7 @@ export default function Backup({hid,user,H,households,onSwitched}){
     setBusy('');
   };
   const choose=async()=>{setMsg(null);setBusy('Waiting for Google');try{const t=await driveToken();setBusy('Finding backups');setFiles(await listBackups(t));}catch(e){setMsg({t:e.message});}setBusy('');};
-  const open=async f=>{setBusy('Checking the backup');try{const r=await loadBackup(f);if(!r.ok)setMsg({t:`This backup failed its integrity check (${r.reason}). It was not used.`});else setPrev({f,p:r.parsed});}catch(e){setMsg({t:e.message});}setBusy('');};
+  const open=async f=>{setBusy('Checking the backup');try{const r=await loadBackup(f);if(!r.ok)setMsg({t:`This backup failed its integrity check (${r.reason}). It was not used.`});else{const m=migrateBackup(r.parsed);if(m.ok)setPrev({f,p:m.parsed,from:m.from,applied:m.applied});else if(m.newer)setPrev({f,p:r.parsed,from:m.from,newer:true});else setMsg({t:m.reason});}}catch(e){setMsg({t:e.message});}setBusy('');};
   const restore=async()=>{
     setBusy('Restoring 0%');
     try{const nid=await restoreHousehold(user,prev.p.data,(i,n)=>setBusy(`Restoring ${Math.round(i/n*100)}%`));setActiveHousehold(nid);setPrev(null);setFiles(null);onSwitched();}
@@ -67,10 +67,11 @@ export default function Backup({hid,user,H,households,onSwitched}){
       {files.map(f=><button key={f.id} className="ghost" disabled={!!busy} onClick={()=>open(f)}>{new Date(f.createdTime).toLocaleString('en-GB')}</button>)}
       {busy&&<p className="mu">{busy}…</p>}{msg&&<p style={{color:'var(--over)'}}>{msg.t}</p>}</Sheet>}
     {prev&&<Sheet title="Restore preview" onClose={()=>!busy&&setPrev(null)}>
-      <p>Backup made <b>{new Date(prev.p.createdAt).toLocaleString('en-GB')}</b> · schema {prev.p.schema}</p>
+      <p>Backup made <b>{new Date(prev.p.createdAt).toLocaleString('en-GB')}</b> · schema {schemaOf(prev.from)}</p>
+      {prev.applied?.length>0&&<p className="mu">This backup is from an older version. It will be upgraded to schema {prev.p.schema} while it is restored ({prev.applied.join(', ')}). The backup file itself is not changed.</p>}
       <p className="mu">Integrity check passed (checksum and record counts). Contains {c.expenses||0} expenses, {c.categories||0} categories, {c.history||0} history entries, {c.incomeReceipts||0} income entries, {c.pawns||0} pawn loans, {c.listItems||0} shopping items. Receipt images: none in this version.</p>
-      {prev.p.schema>SCHEMA&&<div className="warnbox overbox">This backup was made by a newer version of the app and cannot be restored here.</div>}
-      <button disabled={!!busy||prev.p.schema>SCHEMA} onClick={restore}>{busy||'Restore into a new household'}</button>
+      {prev.newer&&<div className="warnbox overbox">This backup was made by a newer version of the app and cannot be restored here.</div>}
+      <button disabled={!!busy||prev.newer} onClick={restore}>{busy||'Restore into a new household'}</button>
       <button className="ghost" disabled={!!busy} onClick={()=>setPrev(null)}>Cancel</button>
       {msg&&<p style={{color:'var(--over)'}}>{msg.t}</p>}</Sheet>}
   </>;

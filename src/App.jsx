@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
 import {collection,doc,onSnapshot,query,orderBy,limit,where,startAfter,getDocs,waitForPendingWrites} from 'firebase/firestore';import {entryState,syncSummary,onSyncFailure,reportFailure,isWriteFailure} from './lib/sync';
 import {auth,db,provider} from './firebase';
-import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,setSetupStep} from './data';
+import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,setSetupStep} from './data';import SchemaGate from './screens/SchemaGate';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
 import {debtSubLines} from './lib/debt';
 import History from './screens/History';import {mergeHistory,historyCursor} from './lib/history';import SetupScreen,{SetupCard} from './screens/Setup';import {setupRows} from './lib/setup';import {tagCounts} from './lib/tags';import {status,thresholdsOf,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
@@ -20,7 +20,7 @@ export default function App(){
   if(user===undefined||(user&&hh===undefined))return <main><p>Loading…</p></main>;
   if(!user)return <main><h1>Family Budget</h1><div className="card"><p>Sign in with Google to continue.</p><button onClick={()=>signInWithPopup(auth,provider).catch(e=>setErr(e.message))}>Sign in with Google</button><p className="mu">{err}</p></div></main>;
   return <>{locked&&hasPin()&&<Lock onUnlock={()=>setLocked(false)} onForgot={()=>{clearPin();setLocked(false);out();}}/>}
-    {!hh?<Setup user={user} onDone={async()=>setHh(await findHousehold(user.uid))}/>:<Home key={hh.id} user={user} hh={hh} onSignOut={out} onSwitched={async()=>setHh(await findHousehold(user.uid))}/>}</>;
+    {!hh?<Setup user={user} onDone={async()=>setHh(await findHousehold(user.uid))}/>:<SchemaGate key={hh.id} hh={hh} onSignOut={out}><Home user={user} hh={hh} onSignOut={out} onSwitched={async()=>setHh(await findHousehold(user.uid))}/></SchemaGate>}</>;
 }
 
 function Setup({user,onDone}){

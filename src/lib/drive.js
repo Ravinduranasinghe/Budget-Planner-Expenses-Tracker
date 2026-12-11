@@ -1,6 +1,6 @@
 import {reauthenticateWithPopup,GoogleAuthProvider} from 'firebase/auth';
 import {auth,driveProvider} from '../firebase';
-import {makeBackup,verifyBackup,csvFiles} from './backup';
+import {makeBackup,verifyBackup,csvFiles,SCHEMA} from './backup';
 const API='https://www.googleapis.com',FOLDER='Family Budget Backups';
 let tok=null,exp=0;
 // Must be called from a tap (it opens Google's consent popup). Re-authenticates the SAME account, never switches user.
@@ -35,12 +35,12 @@ export async function listBackups(token){
 // The older verified files are never deleted, so the last known-good backup always survives a failed run.
 export async function backupToDrive(data,onStep=()=>{}){
   onStep('Preparing');const b=await makeBackup(data),token=await driveToken(),parent=await folderId(token);
-  onStep('Uploading');const f=await upload(token,{name:`${b.name}.json`,mime:'application/json',body:b.body,parent,props:{kind:'family-budget-backup',checksum:b.checksum,schema:'1'}});
+  onStep('Uploading');const f=await upload(token,{name:`${b.name}.json`,mime:'application/json',body:b.body,parent,props:{kind:'family-budget-backup',checksum:b.checksum,schema:String(SCHEMA)}});
   onStep('Verifying');const back=await download(token,f.id),v=await verifyBackup(back,{checksum:b.checksum,counts:b.counts});
   if(!v.ok)return {verified:false,error:v.reason,driveFileId:f.id,checksum:b.checksum,counts:b.counts};
   let csvOk=true;
   try{onStep('Saving CSV copies');for(const [n,csv] of Object.entries(csvFiles(data)))await upload(token,{name:`${b.name}-${n}`,mime:'text/csv',body:csv,parent});}catch{csvOk=false;}
-  return {verified:true,csvOk,driveFileId:f.id,checksum:b.checksum,counts:b.counts,schema:1,fileName:f.name};
+  return {verified:true,csvOk,driveFileId:f.id,checksum:b.checksum,counts:b.counts,schema:SCHEMA,fileName:f.name};
 }
 // F-93: fetch one backup, check it against the checksum saved on the file, and return it for the preview screen.
 export async function loadBackup(file){

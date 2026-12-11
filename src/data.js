@@ -5,13 +5,13 @@ import {periodFor} from './lib/period';
 import {fmt} from './lib/money';
 import {totalPlanned,validThresholds} from './lib/calc';import {parseTags} from './lib/tags';import {reportFailure} from './lib/sync';
 import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
-import {ser,revive} from './lib/backup';import {addPricePoint} from './phase5/insights';
+import {ser,revive,SCHEMA} from './lib/backup';import {migrateLive} from './lib/migrate';import {addPricePoint} from './phase5/insights';
 const hh=id=>doc(db,'households',id);
 
 // F-02/F-160: single-use, 7-day, revocable invite. Code = "<hid>.<secret>"
 export async function createHousehold(user,name='Our household'){
   const id=crypto.randomUUID(),b=writeBatch(db);
-  b.set(hh(id),{name,members:[user.uid],startDay:1,schema:1,tz:'Asia/Colombo',createdAt:serverTimestamp()});
+  b.set(hh(id),{name,members:[user.uid],startDay:1,schema:SCHEMA,tz:'Asia/Colombo',createdAt:serverTimestamp()});
   b.set(doc(db,'households',id,'users',user.uid),{name:user.displayName||'',email:user.email||''});
   SEED.forEach((c,i)=>b.set(doc(db,'households',id,'categories',c.id),{name:c.name,type:c.type,planned:c.planned,subs:c.subs,order:i,archived:false}));
   await b.commit();return id;
@@ -323,6 +323,8 @@ export async function collectAll(hid){
   const {inviteCode,...household}=hs.data();
   return ser({household:{id:hid,...household},...d,listItems:items.flat(),summaries:sums.flat(),renewals:rens.flat(),ledger:leds.flat()});
 }
+// F-183: bring a live household up to the current schema. Each finished step is saved on the household doc, so a retry resumes where it stopped.
+export const migrateHousehold=(hid,household)=>migrateLive({hid,hh:household},v=>updateDoc(hh(hid),{schema:v,migratedAt:Date.now()}));
 export function recordBackup(hid,user,rec){
   const b=writeBatch(db),id=crypto.randomUUID();
   b.set(dref(hid,'backups',id),{at:serverTimestamp(),by:user.uid,...rec});

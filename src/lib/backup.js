@@ -1,5 +1,6 @@
 // Backup format. F-182: a backup is only "verified" after upload when the re-downloaded bytes hash to the same checksum and the counts match.
-export const SCHEMA=1;
+import {SCHEMA} from './migrate';
+export {SCHEMA};
 export const COLLECTIONS=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods'];
 // Firestore Timestamps become {_t:ms} so JSON round-trips; `mk` rebuilds them on restore.
 export function ser(v){
