@@ -1,11 +1,11 @@
 // F-163: in-app notification list, built when the app opens (F-188: no server, so nothing is pushed).
 export const DEFAULT_PREFS={warn:true,over:true,partner:true,allocation:true,income:true};
 const ms=t=>t?.toMillis?.()??0;
-export function buildNotes({cats,sums,planned,income,log,me,names,prefs,lastSeen,setup,pending,fmt,status,pawns=[],lastVerifiedBackup,backupError,late=[],bills=[],docs=[],goals=[],sinking=[],now=Date.now()}){
+export function buildNotes({cats,sums,planned,income,log,me,names,prefs,lastSeen,setup,pending,fmt,status,thresholds,pawns=[],lastVerifiedBackup,backupError,late=[],bills=[],docs=[],goals=[],sinking=[],now=Date.now()}){
   const P={...DEFAULT_PREFS,...prefs},n=[],seen=ms(lastSeen);
   if(P.allocation&&planned>income)n.push({id:'alloc',kind:'alert',level:'over',title:'Allocated exceeds income',text:`Plan is ${fmt(planned-income)} above expected income.`});
   for(const c of cats){
-    const s=status(sums[c.id]||0,c.planned);
+    const s=status(sums[c.id]||0,c.planned,thresholds?{warn:thresholds.alert,over:thresholds.over}:undefined);
     if(s.key==='over'&&P.over)n.push({id:'o-'+c.id,kind:'alert',level:'over',title:`${c.name} is over budget`,text:`${fmt(sums[c.id]||0)} used of ${fmt(c.planned)} (${s.pct}%).`});
     else if(s.key==='warn'&&P.warn)n.push({id:'w-'+c.id,kind:'alert',level:'warn',title:`${c.name} at ${s.pct}%`,text:`${fmt(c.planned-(sums[c.id]||0))} left of ${fmt(c.planned)}.`});
   }

@@ -3,7 +3,7 @@ import {db} from './firebase';
 import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
 import {fmt} from './lib/money';
-import {totalPlanned} from './lib/calc';
+import {totalPlanned,validThresholds} from './lib/calc';
 import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
 import {ser,revive} from './lib/backup';import {addPricePoint} from './phase5/insights';
 const hh=id=>doc(db,'households',id);
@@ -168,6 +168,14 @@ export function setStartDay(hid,user,day){
   const b=writeBatch(db);
   b.update(hh(hid),{startDay:day});
   b.set(hist(hid),{entity:'settings',entityId:'startDay',action:'edit',detail:`Period start day set to ${day}`,by:user.uid,at:serverTimestamp()});
+  return b.commit();
+}
+// F-41: editable status thresholds, stored on the household document (members may already update it; no rules change).
+export function saveThresholds(hid,user,t){
+  const bad=validThresholds(t);if(bad)return Promise.reject(new Error(bad));
+  const v={warn:t.warn,over:t.over,alert:t.alert},b=writeBatch(db);
+  b.update(hh(hid),{thresholds:v});
+  b.set(hist(hid),{entity:'settings',entityId:'thresholds',action:'edit',detail:`Status colours: amber ${v.warn}%, red ${v.over}%, alert ${v.alert}%`,by:user.uid,at:serverTimestamp()});
   return b.commit();
 }
 // F-163 per-user prefs and read marker; F-161 devices.

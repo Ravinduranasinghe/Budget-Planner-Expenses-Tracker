@@ -1,6 +1,18 @@
 export const totalPlanned=c=>c.reduce((s,x)=>s+x.planned,0);
 export const unallocated=(income,c)=>income-totalPlanned(c);
 // F-41: green <75, amber 75-99, red >=100. Label always present (not colour only).
+// F-41 (editable) and F-43 (alerts at 80% and 100%): household thresholds with safe defaults.
+export const DEFAULT_THRESHOLDS={warn:75,over:100,alert:80};
+export function validThresholds(t){
+  const w=t?.warn,o=t?.over,a=t?.alert;
+  if(![w,o,a].every(Number.isInteger))return 'Use whole numbers.';
+  if(w<1||w>=o)return 'Amber must be at least 1 and below red.';
+  if(o<50||o>200)return 'Red must be between 50 and 200.';
+  if(a<w||a>o)return 'The alert must be between amber and red.';
+  return '';
+}
+// Falls back to the defaults when the stored value is missing or invalid, so a bad write never breaks the dashboard.
+export function thresholdsOf(h){const t={...DEFAULT_THRESHOLDS,...(h&&h.thresholds)};return validThresholds(t)?{...DEFAULT_THRESHOLDS}:t;}
 export function status(used,planned,t={warn:75,over:100}){
   const pct=planned>0?Math.round(used/planned*100):(used>0?100:0);
   return pct>=t.over?{pct,key:'over',label:'Over budget'}:pct>=t.warn?{pct,key:'warn',label:'Watch'}:{pct,key:'ok',label:'On track'};

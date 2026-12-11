@@ -5,7 +5,7 @@ import {auth,db,provider} from './firebase';
 import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,skipSetup} from './data';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
 import {debtSubLines} from './lib/debt';
-import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
+import History from './screens/History';import {status,thresholdsOf,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
 import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays,addDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';import {goalReminders} from './phase4/goals';import {sinkingReminders} from './phase4/sinking';import {healthIssues,buildDigest,weekKey} from './phase4/health';import Health from './screens/Health';import Insights from './screens/Insights';import {saveInsightSettings} from './data9';import {checkIn,checkinNote,unusualNotes,unusualSettings} from './phase5/insights';import {loadExpenseHistory,loadPeriodSums,loadPastItems} from './data9';import {shiftPeriodId} from './phase4/reports';import Scan from './screens/Scan';import Import from './screens/Import';import {getPrivacy,moneyFor} from './lib/privacy';import {dueItems,dueNote} from './phase6/shopping';import Receipts,{Attach} from './screens/Receipts';import DigestCard from './screens/Digest';import Period from './screens/Period';
@@ -134,7 +134,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   const runOut=useMemo(()=>{const n=dueNote(dueItems(tpl,today,Object.values(itemsByList).flat()));return n?[n]:[];},[tpl,today,itemsByList]);
   const goalNotes=useMemo(()=>goalReminders(funds,today),[funds,today]);
   const sinkNotes=useMemo(()=>sinkingReminders(funds,today),[funds,today]);
-  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today),goals:[...goalNotes,...insightNotes,...runOut],sinking:sinkNotes}),[runOut,insightNotes,vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc,goalNotes,sinkNotes]);
+  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,thresholds:thresholdsOf(H),pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today),goals:[...goalNotes,...insightNotes,...runOut],sinking:sinkNotes}),[runOut,insightNotes,vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,H.thresholds,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc,goalNotes,sinkNotes]);
   const alerts=unreadCount(notes);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);
@@ -180,15 +180,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={income} pid={p.id} debts={debts}/></main>;
   if(view==='inbox')return <main>{head}<Inbox notes={notes} prefs={me.prefs} onPrefs={pr=>savePrefs(hh.id,user.uid,pr)} onSeen={()=>markSeen(hh.id,user.uid)}/></main>;
   if(view==='settings')return <main>{head}<Settings hid={hh.id} user={user} H={H} devices={devices} dev={dev} methods={methods} p={p} catName={name} onSignOut={onSignOut}/></main>;
-  if(view==='history')return <main>{head}
-    {log.map(l=><div key={l.id} className="card"><div className="row"><b>{l.entity} · {l.action}</b><span className="mu">{l.at?.toDate?.().toLocaleString('en-GB')||'…'}</span></div>
-      <div className="mu">By {users[l.origBy||l.by]||'?'}{l.reason?` · ${l.reason}`:''}</div>
-      {l.detail?<div>{l.detail}</div>:<>
-        {l.field==='planned'&&<div>{name(l.entityId)}: {fmt(l.old)} → {fmt(l.new)}</div>}
-        {l.action==='edit'&&l.old?.amount!=null&&<div className="mu">{fmt(l.old.amount)} {name(l.old.categoryId)} → {fmt(l.new.amount)} {name(l.new.categoryId)}</div>}
-        {l.action==='transfer'&&<div>{fmt(l.new.amount)}: {name(l.old.from)} → {name(l.old.to)}</div>}
-        {l.action==='delete'&&<div className="mu">Was {fmt(l.old.amount)} · {name(l.old.categoryId)} · {l.old.date}</div>}</>}
-    </div>)}{log.length===0&&<p className="mu">No changes yet.</p>}</main>;
+  if(view==='history')return <main>{head}<History log={log} users={users} name={name} fmt={fmt}/></main>;
 
   const privacy=getPrivacy(),hidden=privacy&&!revealed,money=moneyFor(hidden);
   return <main>
@@ -211,7 +203,7 @@ function Home({user,hh,onSignOut,onSwitched}){
       {un<0&&<p style={{color:'var(--over)'}}>⚠ Allocated exceeds income by {money(-un)}</p>}
       <div className="row"><span>Safe daily spend</span><b>{money(sum.safeDaily)}</b></div>{sum.overBy>0&&<p style={{color:'var(--over)'}}>Over by {money(sum.overBy)}</p>}
       <button className="ghost sm" onClick={()=>setModal({t:'move'})}>Move money between categories</button></div>
-    {cats.map(c=>{const used=sums[c.id]||0,s=status(used,c.planned),it=itemised(c,c.id==='debt'?debtSubLines(debts):[]);return <div key={c.id} className={`card ${s.key}`}>
+    {cats.map(c=>{const used=sums[c.id]||0,s=status(used,c.planned,thresholdsOf(H)),it=itemised(c,c.id==='debt'?debtSubLines(debts):[]);return <div key={c.id} className={`card ${s.key}`}>
       <div className="row"><h2>{c.name}</h2><span className="tag">{s.label}</span></div>
       {c.note&&<p className="mu">{c.note}</p>}
       <div className="bar"><i style={{width:Math.min(100,s.pct)+'%'}}/></div>
