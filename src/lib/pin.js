@@ -13,7 +13,8 @@ export async function setPin(pin){
   localStorage.setItem(K,JSON.stringify({salt,hash:await hashPin(pin,salt)}));
 }
 export async function checkPin(pin){const r=read();return !!r&&(await hashPin(pin,r.salt))===r.hash;}
-export const clearPin=()=>{try{localStorage.removeItem(K);}catch{}};
+// Removing the PIN also removes fingerprint unlock: the PIN is its fallback and its gate.
+export const clearPin=()=>{try{localStorage.removeItem(K);localStorage.removeItem('fb.bio.v1');}catch{}};
 // After this many wrong tries in a row the pad waits; escalates so guessing 10,000 PINs is impractical.
 export const lockoutSeconds=fails=>fails<5?0:Math.min(900,30*2**(Math.floor(fails/5)-1));
 
