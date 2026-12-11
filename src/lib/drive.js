@@ -48,12 +48,15 @@ export async function loadBackup(file){
   return v.ok?{ok:true,parsed:v.parsed}:{ok:false,reason:v.reason};
 }
 // F-205: photos and PDFs go to the signed-in user's own Drive; only the file id is stored in the app.
-export async function uploadDocument(file){
-  const token=await driveToken(),name='Family Budget Documents'; // token first: the consent popup needs the tap
+export const uploadDocument=file=>uploadTo('Family Budget Documents',file,file.name);
+// F-37: receipt photos, in their own folder of the signed-in user's Drive.
+export const uploadReceipt=(blob,name)=>uploadTo('Family Budget Receipts',blob,name);
+async function uploadTo(name,file,fileName){
+  const token=await driveToken(); // token first: the consent popup needs the tap
   const q=encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
   const found=(await (await call(`${API}/drive/v3/files?q=${q}&fields=files(id)&spaces=drive`,token)).json()).files[0];
   const parent=found?.id||(await (await call(`${API}/drive/v3/files?fields=id`,token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mimeType:'application/vnd.google-apps.folder'})})).json()).id;
-  const B='fb'+crypto.randomUUID().replace(/-/g,''),meta=JSON.stringify({name:file.name,parents:[parent]});
+  const B='fb'+crypto.randomUUID().replace(/-/g,''),meta=JSON.stringify({name:fileName,parents:[parent]});
   const body=new Blob([`--${B}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${B}\r\nContent-Type: ${file.type||'application/octet-stream'}\r\n\r\n`,file,`\r\n--${B}--`]);
   return (await (await call(`${API}/upload/drive/v3/files?uploadType=multipart&fields=id`,token,{method:'POST',headers:{'Content-Type':`multipart/related; boundary=${B}`},body})).json()).id;
 }

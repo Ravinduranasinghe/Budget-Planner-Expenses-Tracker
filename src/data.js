@@ -60,11 +60,12 @@ function bump(b,hid,x,sign){ // F-189 summary doc, incl. per-sub-category totals
   b.set(sumRef(hid,x.periodId,x.categoryId),u,{merge:true});
 }
 // F-170: caller supplies the id up front so offline retries/undo work without waiting for the server.
-export function addExpense(hid,user,startDay,e){
-  const id=e.id,p=periodFor(e.date,startDay),b=writeBatch(db);
+// `batch`: pass one to add this entry to a larger write; the caller then commits it.
+export function addExpense(hid,user,startDay,e,batch){
+  const id=e.id,p=periodFor(e.date,startDay),b=batch||writeBatch(db);
   const x={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',merchant:e.merchant||'',method:e.method};
-  b.set(doc(db,'households',hid,'expenses',id),{...x,accountId:e.accountId||null,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
-  bump(b,hid,x,1);acctBump(b,hid,e.accountId,-x.amount);b.commit().catch(e=>console.error('addExpense',e));return {id,rev:0,...x};
+  b.set(doc(db,'households',hid,'expenses',id),{...x,accountId:e.accountId||null,...(e.receiptId?{receiptId:e.receiptId}:{}),rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
+  bump(b,hid,x,1);acctBump(b,hid,e.accountId,-x.amount);if(!batch)b.commit().catch(e=>console.error('addExpense',e));return {id,rev:0,...x};
 }
 // F-171: edit keeps old values in append-only history; summaries move with the entry (also across periods).
 export function editExpense(hid,user,startDay,old,e,reason=''){
@@ -242,24 +243,25 @@ export const saveTemplateItem=(hid,id,v)=>setDoc(dref(hid,'templateItems',id||ne
 export const removeTemplateItem=(hid,id)=>writeBatch(db).delete(dref(hid,'templateItems',id)).commit();
 // Tick = ask for the actual price, then ONE expense with a fixed id (shop-<item>) is created, or revived if the item was unticked before.
 // The expense rule (rev must go up by exactly 1) makes a second phone's simultaneous tick fail instead of double counting.
-export function tickItem(hid,user,startDay,lid,item,exp,{price,method,store,date,template}){
-  const tag=TAGS[item.tag||'essentials'],p=periodFor(date,startDay),eid=itemExpenseId(item.id),b=writeBatch(db);
+export function tickItem(hid,user,startDay,lid,item,exp,{price,method,store,date,template,accountId=null,receiptId=null},batch){
+  const tag=TAGS[item.tag||'essentials'],p=periodFor(date,startDay),eid=itemExpenseId(item.id),b=batch||writeBatch(db);
+  const link={...(accountId?{accountId}:{}),...(receiptId?{receiptId}:{})};
   const x={amount:price,categoryId:tag.categoryId,subId:tag.subId,date,periodId:p.id,note:item.name,merchant:store||item.store||'',method};
   // `price` is the total paid; lastPrice and the price log are per unit, like the planned price (which is multiplied by qty).
   const each=Math.round(price/(item.qty||1));
   let rev=0;
-  if(exp){rev=(exp.rev||0)+1;b.update(dref(hid,'expenses',eid),{...x,deleted:false,deletedAt:null,deletedBy:null,rev});}
-  else b.set(dref(hid,'expenses',eid),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp(),shopItem:item.id,listId:lid});
-  bump(b,hid,x,1);
+  if(exp){rev=(exp.rev||0)+1;b.update(dref(hid,'expenses',eid),{...x,accountId,receiptId,deleted:false,deletedAt:null,deletedBy:null,rev});}
+  else b.set(dref(hid,'expenses',eid),{...x,...link,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp(),shopItem:item.id,listId:lid});
+  bump(b,hid,x,1);acctBump(b,hid,accountId,-price);
   b.update(dref(hid,'lists',lid,'items',item.id),{done:true,actual:price,store:x.merchant,lastPrice:each,doneBy:user.uid,doneAt:serverTimestamp()});
   if(template)b.update(dref(hid,'templateItems',template.id),{lastPrice:each,priceLog:addPricePoint(template.priceLog||[],date,each).slice(-60)});
-  return b.commit();
+  return batch?b:b.commit();
 }
 export function untickItem(hid,user,lid,item,exp){
   const b=writeBatch(db);
   if(exp&&!exp.deleted){
     b.update(dref(hid,'expenses',exp.id),{deleted:true,deletedAt:serverTimestamp(),deletedBy:user.uid,rev:(exp.rev||0)+1});
-    bump(b,hid,exp,-1);
+    bump(b,hid,exp,-1);acctBump(b,hid,exp.accountId,exp.amount-(exp.refunded||0));
     logH(b,hid,user,{entity:'expense',entityId:exp.id,action:'delete',old:{amount:exp.amount,categoryId:exp.categoryId,date:exp.date,note:exp.note||''},reason:'Shopping item unticked'});
   }
   b.update(dref(hid,'lists',lid,'items',item.id),{done:false});
@@ -294,7 +296,7 @@ export function redeemPawn(hid,user,pawn,date){
 // Reads everything from the server (not the cache) so a backup reflects what is really stored.
 export async function collectAll(hid){
   const get=async(...p)=>(await getDocsFromServer(collection(db,'households',hid,...p))).docs.map(d=>({id:d.id,...d.data()}));
-  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','funds','contributions','accounts','accountMoves','reconciliations','refunds','debts','debtPayments','bills','billMonths','documents'];
+  const names=['categories','expenses','transfers','presets','history','users','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','funds','contributions','accounts','accountMoves','reconciliations','refunds','debts','debtPayments','bills','billMonths','documents','receipts'];
   const [hs,...rest]=await Promise.all([getDocFromServer(doc(db,'households',hid)),...names.map(n=>get(n))]);
   const d=Object.fromEntries(names.map((n,i)=>[n,rest[i]]));
   const [items,sums,rens,leds]=await Promise.all([
@@ -319,7 +321,7 @@ export async function restoreHousehold(user,data,onProgress=()=>{}){
   const strip=({id,...v})=>v;
   // The rules require `by` to be the signed-in user on ledger, reconciliation and refund records, so a restore re-stamps it and keeps the original in `origBy`.
   const restamp=v=>({...v,origBy:v.by||null,by:user.uid,restored:true});
-  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses','funds','contributions','accounts','accountMoves','debts','bills','billMonths','documents'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
+  for(const c of ['categories','presets','incomeSources','incomeReceipts','templateItems','pawns','lists','periods','transfers','expenses','funds','contributions','accounts','accountMoves','debts','bills','billMonths','documents','receipts'])for(const x of data[c]||[])put([c],x.id,strip(R(x)));
   for(const c of ['reconciliations','refunds','debtPayments'])for(const x of data[c]||[])put([c],x.id,restamp(strip(R(x))));
   for(const x of data.listItems||[])ops.push([doc(db,'households',nid,'lists',x.listId,'items',x.id),(({id,listId,...v})=>v)(R(x))]);
   for(const x of data.summaries||[])ops.push([doc(db,'households',nid,'periods',x.periodId,'summaries',x.id),(({id,periodId,...v})=>v)(R(x))]);

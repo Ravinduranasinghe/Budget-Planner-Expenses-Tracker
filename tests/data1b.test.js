@@ -96,3 +96,20 @@ describe('restore into a new household',()=>{
     expect(all().some(o=>/invites|devices|joins/.test(o.path))).toBe(false);
     expect(find(`households/${nid}/users/b`)[0].v.name).toBe('Wife');expect(prog.at(-1)[0]).toBe(prog.at(-1)[1]);});
 });
+
+describe('saving a scanned bill (Phase 5b)',()=>{
+  it('writes ticked items, the rest and the receipt in one batch, and the amounts add up to the total',async()=>{
+    const S=await import('../src/data10.js');
+    await S.saveScan('h',user,1,{id:'r1',categoryId:'essentials',method:'Cash',accountId:'a1',remainder:2350,
+      matches:[{listId:'l',item:{id:'i1',name:'Rice',qty:5},exp:null,price:1150}],receipt:{store:'Keells',date:'2026-12-09',total:3500}});
+    expect(rec.batches).toHaveLength(1);
+    const ex=all().filter(o=>o.path.includes('/expenses/'));
+    expect(ex.reduce((t,o)=>t+o.v.amount,0)).toBe(3500);expect(ex.every(o=>o.v.receiptId==='r1'&&o.v.accountId==='a1')).toBe(true);
+    expect(find('households/h/accounts/a1').reduce((t,o)=>t+o.v.balance.inc,0)).toBe(-3500);
+    expect(find('households/h/receipts/r1')[0].v).toMatchObject({total:3500,expenseIds:['shop-i1','rcp-r1'],driveFileId:null});
+  });
+  it('unticking an item paid from an account gives the money back',async()=>{
+    await D.untickItem('h',user,'l',{id:'i1'},{id:'shop-i1',amount:1150,accountId:'a1',categoryId:'essentials',periodId:'2026-12-01',date:'2026-12-09'});
+    expect(find('households/h/accounts/a1')[0].v.balance).toEqual({inc:1150});
+  });
+});

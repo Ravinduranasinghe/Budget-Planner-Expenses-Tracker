@@ -6,7 +6,7 @@ import {unusualExpense,categoryHistory} from '../phase5/insights';
 const KEYS=['1','2','3','4','5','6','7','8','9','0','00','⌫'];
 
 // F-32: big keypad, presets and recent categories; F-173: duplicate warning; F-181: stale-copy guard.
-export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh,user,today,startDay,edit,changed,onSaved,onClose,history=[],unusual}){
+export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh,user,today,startDay,edit,changed,onSaved,onClose,history=[],unusual,onScan}){
   const [amt,setAmt]=useState(edit?String(edit.amount):''),[cat,setCat]=useState(edit?.categoryId||''),[sub,setSub]=useState(edit?.subId||''),[date,setDate]=useState(edit?.date||today),[note,setNote]=useState(edit?.note||''),[method,setMethod]=useState(edit?.method||methods[0]),[acc,setAcc]=useState(edit?.accountId||'');
   const c=cats.find(x=>x.id===cat),ok=+amt>0&&cat&&!changed;
   // F-194: a note only; saving is never blocked.
@@ -28,6 +28,7 @@ export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh
   return <div className="sheet" onClick={onClose}><div onClick={e=>e.stopPropagation()}>
     {changed&&<div className="warnbox overbox">This entry was changed on the other phone. Close and reopen it to edit the latest version.</div>}
     {!edit&&presets.length>0&&<div className="chips">{presets.map(x=><button key={x.id} onClick={()=>usePreset(x)}>★ {x.name} {fmt(x.amount)}</button>)}</div>}
+    {!edit&&onScan&&<button className="ghost sm" onClick={onScan}>Scan a bill</button>}
     <div className="amt" role="status" aria-label="Amount">{fmt(+amt||0)}</div>
     <div className="keys">{KEYS.map(k=><button key={k} className="key" aria-label={k==='⌫'?'Backspace':k} onClick={()=>press(k)}>{k}</button>)}</div>
     {!edit&&recents.length>0&&<><span className="mu">Recent</span><div className="chips">{recents.map(x=><button key={x.id} className={cat===x.id?'on':''} onClick={()=>{setCat(x.id);setSub('');}}>{x.name}</button>)}</div></>}
