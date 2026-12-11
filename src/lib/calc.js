@@ -13,9 +13,12 @@ export function validThresholds(t){
 }
 // Falls back to the defaults when the stored value is missing or invalid, so a bad write never breaks the dashboard.
 export function thresholdsOf(h){const t={...DEFAULT_THRESHOLDS,...(h&&h.thresholds)};return validThresholds(t)?{...DEFAULT_THRESHOLDS}:t;}
+// F-41: compare the raw share with the threshold. Rounding first made 74.6% amber and 99.6% red,
+// which is wrong at the edges; `pct` stays whole only for display.
 export function status(used,planned,t={warn:75,over:100}){
-  const pct=planned>0?Math.round(used/planned*100):(used>0?100:0);
-  return pct>=t.over?{pct,key:'over',label:'Over budget'}:pct>=t.warn?{pct,key:'warn',label:'Watch'}:{pct,key:'ok',label:'On track'};
+  const u=Number(used)||0,p=Number(planned)||0;
+  const share=p>0?u/p*100:(u>0?100:0),pct=Math.round(share);
+  return share>=t.over?{pct,key:'over',label:'Over budget'}:share>=t.warn?{pct,key:'warn',label:'Watch'}:{pct,key:'ok',label:'On track'};
 }
 // F-42 / 6.1: Spending-type lines only; 0 + "over by" when negative.
 export function monthSummary(cats,used,left){

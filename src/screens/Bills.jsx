@@ -1,8 +1,8 @@
 import React,{useState} from 'react';
 import {saveBill,payBill,skipBill} from '../data3';
 import {fmt} from '../lib/money';
-import {Sheet,whole,digits} from './ui';
-const run=async(f,done)=>{if(!navigator.onLine){alert('This needs a connection.');return;}try{await f();done&&done();}catch(e){alert(e.message);}};
+import {Sheet,whole,digits,saveError} from './ui';
+const run=async(f,done)=>{if(!navigator.onLine){alert('This needs a connection.');return;}try{await f();done&&done();}catch(e){saveError(e);}};
 const LABEL={missed:'Missed',due:'Due now',upcoming:'Upcoming',paid:'Paid',skipped:'Skipped'};
 
 export default function Bills({hid,user,startDay,today,bills,rows,cats,accounts,methods}){

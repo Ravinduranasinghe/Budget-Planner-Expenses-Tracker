@@ -5,6 +5,7 @@ import {overview} from '../lib/debt';
 import {isOlderThan} from '../lib/backup';
 import {periodFor} from '../lib/period';
 import {fmt} from '../lib/money';
+import {drawsToRepay} from '../lib/funds';
 
 const num=v=>Number.isFinite(v)?v:0;
 // The plan map holds `{name, planned}` while a stored close snapshot holds plain numbers.
@@ -67,7 +68,7 @@ export function unpaidBills(bills=[],billMonths={},period,today){
 }
 
 // F-210: the guided steps before close. `state` is done, warn, todo or info.
-export function monthEndChecklist({income={},unpaid=[],pending=[],accounts=[],missingAccounts=[],backupOk=false,backupText='',leftoversReviewed=false,netLeftover=0}={}){
+export function monthEndChecklist({income={},unpaid=[],pending=[],accounts=[],missingAccounts=[],backupOk=false,backupText='',leftoversReviewed=false,netLeftover=0,repayable=0,repaySuggestion=0}={}){
   const late=income.late||[],received=num(income.received),expected=num(income.expected);
   const incomeState=late.length?'warn':received>0?'done':expected>0?'todo':'info';
   const incomeText=late.length
@@ -81,6 +82,10 @@ export function monthEndChecklist({income={},unpaid=[],pending=[],accounts=[],mi
         :'Every bill due in this period is paid or skipped.',go:'bills'},
     {id:'contributions',label:'Contributions marked',state:pending.length?'warn':'done',
       detail:pending.length?`Pending: ${pending.map(r=>`${r.name} ${fmt(r.planned)}`).join(', ')}. Mark each transfer under Funds.`:'Every fund contribution is marked Transferred.',go:'funds'},
+    {id:'repay',label:'Fund draws marked to repay',state:repayable>0?'todo':'done',
+      detail:repayable>0
+        ?(repaySuggestion>0?`${fmt(repaySuggestion)} of the ${fmt(repayable)} marked "to repay" can be paid back from this close's net leftover. Repay it under Funds (or assign the leftover to the fund).`: `${fmt(repayable)} is marked "to repay". There is no net leftover this period; repay it under Funds when you can.`)
+        :'No draw is marked "to repay".',go:'funds'},
     {id:'accounts',label:'Reconciliations done',state:!accounts.length?'info':missingAccounts.length?'warn':'done',
       detail:!accounts.length?'No accounts to reconcile.':missingAccounts.length?`Not reconciled this period: ${missingAccounts.map(a=>a.name).join(', ')}.`:'Every account is reconciled this period.',go:'accounts'},
     {id:'backup',label:'Backup verified',state:backupOk?'done':'warn',
@@ -92,7 +97,7 @@ export function monthEndChecklist({income={},unpaid=[],pending=[],accounts=[],mi
 }
 
 // Everything the Month close screen shows before close is confirmed (Addendum D).
-export function buildCloseModel({period,cats=[],sums={},income={},bills=[],billMonths={},contribRows=[],accounts=[],reconciliations=[],funds={},debts=[],pawns=[],lastVerifiedBackup,backupError,leftoversReviewed=false,today,now=Date.now()}={}){
+export function buildCloseModel({period,cats=[],sums={},income={},bills=[],billMonths={},contribRows=[],accounts=[],reconciliations=[],funds={},debts=[],pawns=[],draws=[],lastVerifiedBackup,backupError,leftoversReviewed=false,today,now=Date.now()}={}){
   if(!period)return null;
   const totals=periodTotals({period,cats,sums});
   const unpaid=unpaidBills(bills,billMonths,period,today);
@@ -102,9 +107,11 @@ export function buildCloseModel({period,cats=[],sums={},income={},bills=[],billM
   const backupOk=!backupError&&!isOlderThan(lastVerifiedBackup,24,now);
   const backupText=backupError?'The last backup failed. Back up again and check the result.':!lastVerifiedBackup?'No verified backup yet.':'The last verified backup is older than 24 hours.';
   const debt=overview(debts,pawns);
-  const checklist=monthEndChecklist({income,unpaid,pending,accounts:active,missingAccounts,backupOk,backupText,leftoversReviewed,netLeftover:totals.netLeftover});
+  const repayable=drawsToRepay(draws).reduce((s,w)=>s+num(w.left),0),repaySuggestion=Math.min(totals.netLeftover,repayable);
+  const checklist=monthEndChecklist({income,unpaid,pending,accounts:active,missingAccounts,backupOk,backupText,leftoversReviewed,netLeftover:totals.netLeftover,repayable,repaySuggestion});
   return {
     totals,unpaidBills:unpaid,pendingContributions:pending,pendingAmount:pending.reduce((s,r)=>s+num(r.planned),0),
+    repayable,repaySuggestion,
     missingAccounts,backupOk,backupText,
     income:{expected:num(income.expected),received:num(income.received),late:income.late||[],shortSoFar:num(income.shortSoFar)},
     fundTotal:Object.values(funds||{}).reduce((s,f)=>s+num(f?.balance),0),

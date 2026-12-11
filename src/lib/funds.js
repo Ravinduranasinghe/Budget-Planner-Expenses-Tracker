@@ -79,15 +79,18 @@ export function repayCheck(exp,amount){
   if(amount>left)throw new Error(`Only ${left} is still to repay`);
   return {repaid:(exp.repaid||0)+amount,left:left-amount,full:left-amount===0};
 }
-// Draws still to repay, worked out from a fund's ledger entries, newest first. Reversed draws are skipped; refunds count as paid back.
-export function drawsToRepay(entries){
+// Draws still to repay, worked out from a fund's ledger entries, newest first. Reversed draws are skipped;
+// refunds count as paid back. Draws saved before F-71 have no `toRepay` flag, so they stay tracked.
+export function drawRows(entries){
   const list=entries||[];
   const reversed=new Set(list.filter(e=>e.type==='reversal'&&e.of==='withdrawal').map(e=>e.reverses));
   return list.filter(e=>e.type==='withdrawal'&&e.expenseId&&!reversed.has(e.id)).map(w=>{
     const back=list.filter(r=>r.expenseId===w.expenseId&&(r.type==='repayment'||r.type==='refund')).reduce((s,r)=>s+r.amount,0);
-    return {...w,drawn:-w.amount,left:Math.max(0,-w.amount-back)};
+    return {...w,drawn:-w.amount,left:Math.max(0,-w.amount-back),toRepay:w.toRepay!==false};
   }).filter(w=>w.left>0).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 }
+export const drawsToRepay=entries=>drawRows(entries).filter(w=>w.toRepay);
+export const drawsNotToRepay=entries=>drawRows(entries).filter(w=>!w.toRepay);
 // Split payment: the lines must add up to the total exactly.
 export function splitCheck(total,lines){
   const sum=lines.reduce((s,l)=>s+(l.amount||0),0);

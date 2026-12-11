@@ -163,6 +163,14 @@ export function recordOpening(hid,user,p,date,amounts){
   return b.commit();
 }
 export const skipSetup=(hid,key)=>updateDoc(hh(hid),{[`setup.${key}`]:'skipped'});
+// F-152: every setup step uses the same done/skipped switch and leaves an audit trail.
+export function setSetupStep(hid,user,key,status){
+  const s=status==='done'?'done':status==='skipped'?'skipped':'todo';
+  const b=writeBatch(db);
+  b.update(hh(hid),{[`setup.${key}`]:s});
+  b.set(hist(hid),{entity:'setup',entityId:key,action:s==='done'?'done':s==='skipped'?'skip':'reopen',detail:`Setup step "${key}" ${s==='done'?'marked done':s==='skipped'?'skipped':'reopened'}`,by:user?.uid||null,at:serverTimestamp()});
+  return b.commit();
+}
 // F-102: only changed before any expense exists (see README: a mid-use change needs month close, Phase 4).
 export function setStartDay(hid,user,day){
   const b=writeBatch(db);

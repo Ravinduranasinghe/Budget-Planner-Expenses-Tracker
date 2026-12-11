@@ -4,8 +4,8 @@ import {fmt} from '../lib/money';
 import {DEBT_TYPES,allocationCheck,paidOf,remainingOf,progressOf,pace,monthsToClear,interestSaved,overview,priority} from '../lib/debt';
 import {nextDue} from '../lib/bike';
 import {pawnStatus} from '../lib/pawn';
-import {Sheet,whole,digits} from './ui';
-const run=async(p,done)=>{if(!navigator.onLine){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){alert(e.message);}};
+import {Sheet,whole,digits,saveError} from './ui';
+const run=async(p,done)=>{if(!navigator.onLine){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){saveError(e);}};
 const Bar=({v})=>v===null?null:<div role="progressbar" aria-valuenow={Math.round(v*100)} style={{height:8,borderRadius:4,background:'var(--line,#ddd)',overflow:'hidden',margin:'6px 0'}}><div style={{width:`${v*100}%`,height:'100%',background:'var(--ok)'}}/></div>;
 
 // F-110 to F-114 debts and payments, F-120 overview, F-121 projection and priority suggestion. Pawn renewals stay on the Pawn screen.

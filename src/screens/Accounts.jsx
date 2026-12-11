@@ -2,9 +2,9 @@ import React,{useState} from 'react';
 import {saveAccount,moveMoney,reconcile,saveAllocNote} from '../data2';
 import {fmt} from '../lib/money';
 import {ACCOUNT_KINDS,position,reconcileDiff} from '../lib/funds';
-import {Sheet,whole,digits} from './ui';
+import {Sheet,whole,digits,saveError} from './ui';
 const online=()=>navigator.onLine;
-const run=async(p,done)=>{if(!online()){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){alert(e.message);}};
+const run=async(p,done)=>{if(!online()){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){saveError(e);}};
 
 // F-131 accounts, F-133 reconciliation, F-134 transfers, F-177 balances, fund allocations and free cash shown separately.
 export default function Accounts({hid,user,today,H,accounts,funds,recs}){

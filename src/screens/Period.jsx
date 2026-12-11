@@ -5,6 +5,7 @@ import {startPeriod} from '../data';
 import {closePeriod,reopenPeriod,markPeriodRestated,recordLeftoverTransfer,changePeriodStartDay,loadPeriods} from '../data7';
 import {buildCloseModel,compareClose,periodStatus,statusText,isClosed,planMap,safeStartDays} from '../phase4/periods';
 import {Sheet,whole,digits} from './ui';
+import {reportFailure,isWriteFailure} from '../lib/sync';
 
 const online=()=>navigator.onLine;
 const when=v=>{if(!v)return '';if(typeof v==='string')return v.slice(0,10);if(v.toDate)return v.toDate().toISOString().slice(0,10);if(v.seconds)return new Date(v.seconds*1000).toISOString().slice(0,10);return '';};
@@ -12,7 +13,7 @@ const COLORS={done:'var(--ok)',warn:'var(--over)',todo:'var(--mu)',info:'var(--m
 const ICONS={done:'✓',warn:'!',todo:'•',info:'i'};
 
 // F-178/F-210: month close, the guided checklist, reopen/restate and the leftover review.
-export default function Period({hid,user,startDay,today,period,p,cats,allCats,sums,income,receipts,bills,billMonths,contribRows,funds,accounts,debts=[],pawns=[],H,recs=[],onGo=()=>{}}){
+export default function Period({hid,user,startDay,today,period,p,cats,allCats,sums,income,receipts,bills,billMonths,contribRows,funds,accounts,debts=[],pawns=[],draws=[],H,recs=[],onGo=()=>{}}){
   const [recent,setRecent]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[sheet,setSheet]=useState(null);
   const [reviewed,setReviewed]=useState(false),[note,setNote]=useState('');
   const load=()=>loadPeriods(hid).then(setRecent).catch(e=>setErr(e.message));
@@ -20,16 +21,19 @@ export default function Period({hid,user,startDay,today,period,p,cats,allCats,su
   useEffect(()=>{setReviewed(false);setNote('');setErr('');},[p.id,period?.status]);
   const model=useMemo(()=>buildCloseModel({
     period,cats:allCats?.length?allCats:cats,sums,income,bills,billMonths,contribRows,accounts,
-    reconciliations:recs,funds,debts,pawns,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,
+    reconciliations:recs,funds,debts,pawns,draws,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,
     leftoversReviewed:reviewed,today,
-  }),[period,allCats,cats,sums,income,bills,billMonths,contribRows,accounts,recs,funds,debts,pawns,H.lastVerifiedBackup,H.lastBackupError,reviewed,today]);
+  }),[period,allCats,cats,sums,income,bills,billMonths,contribRows,accounts,recs,funds,debts,pawns,draws,H.lastVerifiedBackup,H.lastBackupError,reviewed,today]);
   const drift=useMemo(()=>period?.close?compareClose(period.close,{plan:planMap(period),sums}):null,[period,sums]);
   const status=periodStatus(period),safeDays=isClosed(period)?safeStartDays(today,p):[];
   const act=async(fn,ok)=>{
     if(!online())return alert('This needs a connection.');
     setBusy(true);setErr('');
     try{const r=await fn();await load();if(ok)alert(ok(r));return r;}
-    catch(e){setErr(e.message);alert(e.message);}
+    catch(e){
+      if(isWriteFailure(e))reportFailure(globalThis.crypto?.randomUUID?.()||`period-${Date.now()}`,e);
+      setErr(e.message);alert(e.message);
+    }
     finally{setBusy(false);}
   };
   const doClose=()=>act(()=>closePeriod(hid,user,p.id,{note}),()=>`${p.label} is closed. Nothing was moved; review the leftovers below.`);
@@ -112,6 +116,13 @@ export function PeriodView({p,period,model,status,drift,recent,safeDays,reviewed
       {model&&model.openSteps>0&&<p className="mu">{model.openSteps} step{model.openSteps===1?'':'s'} still need attention. You can close anyway after reviewing them.</p>}
     </div>
 
+    {model?.repayable>0&&<div className="card">
+      <h2>Fund draws marked to repay</h2>
+      <p className="mu">{fmt(model.repayable)} is still owed back to a fund. {model.repaySuggestion>0
+        ?`This close's net leftover can repay ${fmt(model.repaySuggestion)} of it. Nothing moves until you confirm it under Funds.`
+        :'There is no net leftover this period; repay it under Funds when you can.'}</p>
+      <button className="ghost" onClick={()=>onGo('funds')}>Open Funds to repay</button>
+    </div>}
     <div className="card">
       <h2>Leftovers</h2>
       <p className="mu">Only Spending-type budget can leave a leftover. Overspending lowers the amount that is really available.</p>

@@ -7,7 +7,7 @@ import {fmt} from '../lib/money';import {addMonths} from '../lib/dates';
 import {pawnStatus,accruedInterest,unpaidInterest,liveQuote,redemptionAmount,reservePlan,expectedRenewalInterest,defaultNextRenewal,buildIcs,pawnEvents} from '../lib/pawn';
 import {loanToValue} from '../lib/vault';
 import {saveFile} from '../lib/files';
-import {Sheet,Seg,fire,whole,digits} from './ui';
+import {Sheet,Seg,fire,whole,digits,saveError} from './ui';
 
 // F-113 record, F-115 renew (principal unchanged, new date, history), F-117 status, F-199 calendar file.
 export default function Pawn({hid,user,startDay,today,pawns,methods,accounts=[]}){
@@ -25,10 +25,10 @@ export default function Pawn({hid,user,startDay,today,pawns,methods,accounts=[]}
     {sheet?.t==='renew'&&<Renew p={sheet.p} today={today} methods={methods} accounts={accounts} onClose={()=>setSheet(null)} onSave={v=>{fire(renewPawn(hid,user,startDay,sheet.p,v));setSheet(null);}}/>}
     {sheet?.t==='value'&&<Value p={sheet.p} today={today} onClose={()=>setSheet(null)} onSave={v=>{fire(saveValuation(hid,user,sheet.p,v));setSheet(null);}}/>}
     {sheet?.t==='aside'&&<Aside p={sheet.p} today={today} methods={methods} onClose={()=>setSheet(null)}
-      onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await setAside(hid,user,startDay,sheet.p,{...v,id:sheet.id});setSheet(null);}catch(e){alert(e.message);}}}/>}
+      onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await setAside(hid,user,startDay,sheet.p,{...v,id:sheet.id});setSheet(null);}catch(e){saveError(e);}}}/>}
     {sheet?.t==='redeem'&&<Redeem p={sheet.p} today={today} methods={methods} accounts={accounts} onClose={()=>setSheet(null)}
       onMark={()=>{fire(redeemPawn(hid,user,sheet.p,today));setSheet(null);}}
-      onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await payDebt(hid,user,startDay,{...v,id:sheet.id,kind:'pawn',targetId:sheet.p.id,redeem:true});setSheet(null);}catch(e){alert(e.message);}}}/>}
+      onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await payDebt(hid,user,startDay,{...v,id:sheet.id,kind:'pawn',targetId:sheet.p.id,redeem:true});setSheet(null);}catch(e){saveError(e);}}}/>}
   </>;
 }
 function Card({p,today,hid,user,setSheet}){

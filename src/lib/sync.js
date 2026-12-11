@@ -29,6 +29,9 @@ export function syncSummary({rows=[],failed=[],online=true,now=Date.now(),lastSy
   if(waiting.length)return {state:'syncing',text:`Syncing ${waiting.length} change${waiting.length>1?'s':''}…`,detail:lastText,action:null};
   return {state:'synced',text:'Synced',detail:lastText,action:null};
 }
+// A rejected write from Firestore carries a code such as permission-denied or unavailable. Business
+// validation errors are plain Errors, so they must not be shown as a failed sync.
+export const isWriteFailure=e=>!!e?.code&&!String(e.code).startsWith('auth/')&&!String(e.code).startsWith('storage/');
 // Failure reporter. Writes that the server refuses call reportFailure; the app subscribes and shows a retry.
 const subs=new Set();
 export const onSyncFailure=fn=>{subs.add(fn);return()=>subs.delete(fn);};

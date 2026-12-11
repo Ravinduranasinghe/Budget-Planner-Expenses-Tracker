@@ -59,10 +59,18 @@ describe('month-end checklist (F-210)',()=>{
   const base={income:{expected:150000,received:150000,late:[]},unpaid:[],pending:[],accounts:[{id:'a1',name:'Bank'}],missingAccounts:[],backupOk:true,leftoversReviewed:false,netLeftover:8000};
   it('lists the guided steps in order and marks reviewed leftovers as the only todo',()=>{
     const c=monthEndChecklist(base);
-    expect(c.steps.map(s=>s.id)).toEqual(['income','bills','contributions','accounts','backup','leftovers']);
-    expect(c.steps.map(s=>s.state)).toEqual(['done','done','done','done','done','todo']);
+    expect(c.steps.map(s=>s.id)).toEqual(['income','bills','contributions','repay','accounts','backup','leftovers']);
+    expect(c.steps.map(s=>s.state)).toEqual(['done','done','done','done','done','done','todo']);
     expect(c.open).toBe(1);
     expect(monthEndChecklist({...base,leftoversReviewed:true}).open).toBe(0);
+  });
+  it('suggests repaying marked draws from the net leftover',()=>{
+    const c=monthEndChecklist({...base,repayable:12000,repaySuggestion:8000});
+    const step=c.steps.find(s=>s.id==='repay');
+    expect(step.state).toBe('todo');
+    expect(step.detail).toContain('Rs. 8,000');
+    expect(step.detail).toContain('Rs. 12,000');
+    expect(monthEndChecklist({...base,repayable:12000,repaySuggestion:0}).steps.find(s=>s.id==='repay').detail).toContain('no net leftover');
   });
   it('warns about late income, unpaid bills, pending contributions, missing reconciliations and a stale backup',()=>{
     const c=monthEndChecklist({...base,income:{expected:150000,received:0,late:[{s:{name:'Salary'},due:'2026-12-05'}]},unpaid:[{bill:{name:'Power'},left:5000,due:'2026-12-10'}],pending:[{name:'Savings',planned:12000}],missingAccounts:[{name:'Bank'}],backupOk:false,backupText:'No verified backup yet.'});

@@ -6,7 +6,7 @@ import {uploadReceipt} from '../lib/drive';
 import {driveLink} from '../lib/vault';
 import {searchReceipts} from '../phase5/receipts';
 import {fmt} from '../lib/money';
-import {conflictMsg} from './ui';
+import {conflictMsg,saveError} from './ui';
 
 async function putImage(file,name){
   if(!navigator.onLine)throw new Error('This needs a connection.');
@@ -16,7 +16,7 @@ async function putImage(file,name){
 // F-37: attach a photo to an expense that is already recorded.
 export function Attach({hid,user,expense}){
   const [busy,setBusy]=useState(false);
-  const pick=async f=>{setBusy(true);try{const p=await putImage(f,`receipt-${expense.date}-${expense.amount}.jpg`);await attachReceipt(hid,user,expense,{id:crypto.randomUUID(),...p});}catch(e){alert(conflictMsg(e));}setBusy(false);};
+  const pick=async f=>{setBusy(true);try{const p=await putImage(f,`receipt-${expense.date}-${expense.amount}.jpg`);await attachReceipt(hid,user,expense,{id:crypto.randomUUID(),...p});}catch(e){saveError(e,conflictMsg(e));}setBusy(false);};
   return <label className="ghost sm">{busy?'Uploading…':'Attach receipt'}<input type="file" accept="image/*" hidden disabled={busy} onChange={e=>e.target.files[0]&&pick(e.target.files[0])}/></label>;
 }
 // F-195: search by store, date, amount, category or item; open the image and the linked expenses.
@@ -38,7 +38,7 @@ export default function Receipts({hid,receipts,catName,onScan,only=null,onAll}){
       <div style={{display:'flex',gap:12,marginTop:6,alignItems:'center'}}>
         {r.driveFileId?<a href={driveLink(r.driveFileId)} target="_blank" rel="noreferrer">Open photo in Drive</a>
           :<label className="ghost sm">Add the photo<input type="file" accept="image/*" hidden onChange={async e=>{const f=e.target.files[0];if(!f)return;try{const p=await putImage(f,`receipt-${r.date}-${r.total}.jpg`);await setReceiptImage(hid,r.id,p.driveFileId,p.fingerprint);}catch(er){alert(er.message);}}}/></label>}
-        <button className="ghost sm" onClick={()=>confirm('Remove from the library? The expense and the Drive photo stay.')&&removeReceipt(hid,r.id).catch(e=>alert(e.message))}>Remove</button></div></div>)}
+        <button className="ghost sm" onClick={()=>confirm('Remove from the library? The expense and the Drive photo stay.')&&removeReceipt(hid,r.id).catch(e=>saveError(e))}>Remove</button></div></div>)}
     {rows.length===0&&<p className="mu">No receipts found.</p>}
     <p className="mu">Photos are in the Drive of whoever saved them. Share the “Family Budget Receipts” folder so your partner can open them.</p>
   </>;

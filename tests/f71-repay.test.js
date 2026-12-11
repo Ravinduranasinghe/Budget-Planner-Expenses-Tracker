@@ -1,6 +1,6 @@
 // F-71: repaying a draw. Pure logic only (no Firestore); the transaction itself follows the same pattern as the refund tests in phase2.test.js.
 import {describe,it,expect} from 'vitest';
-import {FUNDED,post,repayCheck,drawLeft,drawsToRepay,refundCheck,verifyFund,repaymentLedgerId} from '../src/lib/funds';
+import {FUNDED,post,repayCheck,drawLeft,drawsToRepay,drawsNotToRepay,refundCheck,verifyFund,repaymentLedgerId} from '../src/lib/funds';
 
 const draw=(o={})=>({id:'draw-d1',amount:50000,categoryId:FUNDED,fundId:'savings',bucket:'s-emg',tag:'Medical',deleted:false,rev:0,...o});
 
@@ -84,5 +84,10 @@ describe('F-71 drawsToRepay (from the fund ledger)',()=>{
     expect(drawsToRepay([w('a',1000,'2026-11-01'),w('b',1000,'2026-12-05')]).map(x=>x.id)).toEqual(['w-b','w-a']);
     expect(drawsToRepay([])).toEqual([]);
     expect(drawsToRepay(undefined)).toEqual([]);
+  });
+  it('tracks only draws marked "to repay", but keeps older draws that have no flag',()=>{
+    const marked={...w('a',5000),toRepay:true},unmarked={...w('b',7000),toRepay:false},legacy=w('c',900);
+    expect(drawsToRepay([marked,unmarked,legacy]).map(x=>x.id)).toEqual(['w-a','w-c']);
+    expect(drawsNotToRepay([marked,unmarked,legacy]).map(x=>x.id)).toEqual(['w-b']);
   });
 });

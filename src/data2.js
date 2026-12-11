@@ -90,15 +90,16 @@ export function revertContribution(hid,user,k,reason){
 }
 
 // ---------- F-69, F-70, F-77: draw from a fund (linked expense + ledger entry, blocked if overdrawn) ----------
-export function drawFromFund(hid,user,startDay,{id,fid,bucket=null,amount,date,reason,method,tag='',note='',accountId=null,setStatus=null,lease=null}){
+export function drawFromFund(hid,user,startDay,{id,fid,bucket=null,amount,date,reason,method,tag='',note='',accountId=null,setStatus=null,lease=null,toRepay=true}){
   if(!String(reason||'').trim())return Promise.reject(new Error('A reason is required'));
   const eid=drawExpenseId(id),p=periodFor(date,startDay);
   return runTransaction(db,async tx=>{
     const [fund,exp]=await Promise.all([read(tx,R(hid,'funds',fid)),read(tx,R(hid,'expenses',eid))]);
     if(exp)throw new Error('This draw was already saved.');
     if(!Number.isInteger(amount)||amount<=0)throw new Error('Enter an amount');
-    ent(tx,hid,user,fid,fund||{},{id:`w-${id}`,amount:-amount,bucket,type:'withdrawal',date,reason,extra:{expenseId:eid}});
-    tx.set(R(hid,'expenses',eid),{amount,categoryId:FUNDED,subId:null,date,periodId:p.id,note:note||reason,merchant:'',method,rev:0,fundId:fid,bucket,tag,reason,...(setStatus?{setStatus}:{}),...(lease?{leaseId:lease.id}:{}),accountId:accountId||fund?.accountId||null,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
+    const marked=toRepay!==false;
+    ent(tx,hid,user,fid,fund||{},{id:`w-${id}`,amount:-amount,bucket,type:'withdrawal',date,reason,extra:{expenseId:eid,toRepay:marked}});
+    tx.set(R(hid,'expenses',eid),{amount,categoryId:FUNDED,subId:null,date,periodId:p.id,note:note||reason,merchant:'',method,rev:0,fundId:fid,bucket,tag,reason,toRepay:marked,...(setStatus?{setStatus}:{}),...(lease?{leaseId:lease.id}:{}),accountId:accountId||fund?.accountId||null,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
     acct(tx,hid,accountId||fund?.accountId||null,-amount);
     if(setStatus)tx.set(R(hid,'funds',fid),{status:setStatus},{merge:true});
     if(lease)tx.set(R(hid,'debts',lease.id),lease.data);

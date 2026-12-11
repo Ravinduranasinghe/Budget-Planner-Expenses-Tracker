@@ -2,8 +2,8 @@ import React,{useState} from 'react';
 import {saveBikeCheck,buyBike,leaseBike,setGoalStatus} from '../data3';
 import {fmt} from '../lib/money';import {addMonths} from '../lib/dates';
 import {bikeCheck,goalStatus} from '../lib/bike';
-import {Sheet,whole,digits} from './ui';
-const run=async(f,done)=>{if(!navigator.onLine){alert('This needs a connection.');return;}try{await f();done&&done();}catch(e){alert(e.message);}};
+import {Sheet,whole,digits,saveError} from './ui';
+const run=async(f,done)=>{if(!navigator.onLine){alert('This needs a connection.');return;}try{await f();done&&done();}catch(e){saveError(e);}};
 const LABEL={collecting:'Collecting',ready:'Ready',purchased:'Purchased',leased:'Leased',building:'Building',completed:'Completed'};
 
 export function HousingStatus({hid,user,fund}){

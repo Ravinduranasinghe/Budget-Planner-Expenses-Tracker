@@ -2,7 +2,7 @@ import React,{useState} from 'react';
 import {filterHistory,historyEntities,hasHistoryFilter,historyCsv} from '../lib/history';
 import {saveFile} from '../lib/files';
 // F-73: adjustment history with filters (person, type, fund, date) and CSV export. Covers the latest entries loaded on the phone.
-export default function History({log,users,name,fmt,limit=50}){
+export default function History({log,users,name,fmt,onMore,more=false,end=false}){
   const [f,setF]=useState({by:'',entity:'',fund:'',from:'',to:''}),set=k=>e=>setF({...f,[k]:e.target.value});
   const shown=filterHistory(log,f),on=hasHistoryFilter(f);
   return <>
@@ -14,8 +14,10 @@ export default function History({log,users,name,fmt,limit=50}){
         <label className="row"><span>From</span><input aria-label="From date" type="date" value={f.from} onChange={set('from')}/></label>
         <label className="row"><span>To</span><input aria-label="To date" type="date" value={f.to} onChange={set('to')}/></label>
         {on&&<button className="ghost sm" onClick={()=>setF({by:'',entity:'',fund:'',from:'',to:''})}>Clear filters</button>}</div></details>
-    <div className="row" style={{margin:'8px 0'}}><span className="mu">Latest {limit} changes on this phone{on?`, ${shown.length} shown`:''}</span>
-      <button className="ghost sm" disabled={!shown.length} onClick={()=>saveFile('adjustment-history.csv',historyCsv(shown,users),'text/csv')}>Export CSV</button></div>
+    <div className="row" style={{margin:'8px 0',gap:8,flexWrap:'wrap'}}><span className="mu">Showing {log.length} loaded change{log.length===1?'':'s'} on this phone{on?`, ${shown.length} match`:''}</span>
+      <button className="ghost sm" disabled={!shown.length} onClick={()=>saveFile('adjustment-history.csv',historyCsv(shown,users),'text/csv')}>Export CSV</button>
+      {onMore&&!end&&<button className="ghost sm" disabled={more} onClick={onMore}>{more?'Loading older.':'Load older'}</button>}</div>
+    {end&&<p className="mu">No older changes were found.</p>}
     {shown.map(l=><div key={l.id} className="card"><div className="row"><b>{l.entity} · {l.action}</b><span className="mu">{l.at?.toDate?.().toLocaleString('en-GB')||'…'}</span></div>
       <div className="mu">By {users[l.origBy||l.by]||'?'}{l.reason?` · ${l.reason}`:''}</div>
       {l.detail?<div>{l.detail}</div>:<>

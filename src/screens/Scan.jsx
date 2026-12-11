@@ -7,7 +7,7 @@ import {parseReceipt,suggestCategory,matchItems,splitScan,duplicates} from '../p
 import {itemExpenseId} from '../lib/shop';
 import {periodFor} from '../lib/period';
 import {fmt} from '../lib/money';
-import {digits,whole,conflictMsg} from './ui';
+import {digits,whole,conflictMsg,saveError} from './ui';
 
 // F-80 to F-86: photo -> read on the phone -> review -> save. Nothing is written or uploaded before the Save tap (I.29).
 export default function Scan({hid,user,startDay,today,period,cats,methods,accounts=[],receipts=[],expenses=[],listItems=[],template=[],onDone,initial=null}){
@@ -58,8 +58,8 @@ function Review({hid,user,startDay,today,period,cats,methods,accounts,receipts,e
       const done=saveScan(hid,user,startDay,{id:crypto.randomUUID(),categoryId:cat,method,accountId:acc||null,remainder:sp.remainder,matches:withExp,
         receipt:{store:store.trim(),date,total:amt,tax:draft.tax,items:draft.items,confidence:draft.confidence,fingerprint:draft.fingerprint,driveFileId}});
       // Offline, the write is queued and its promise only settles after sync, so do not wait for it.
-      done.catch(e=>alert(conflictMsg(e)));onDone();
-    }catch(e){alert(e.message);setSaving(false);}
+      done.catch(e=>saveError(e,conflictMsg(e)));onDone();
+    }catch(e){saveError(e);setSaving(false);}
   };
   return <>
     {err&&<p className="warnbox">{err}</p>}

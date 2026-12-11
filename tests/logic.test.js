@@ -37,7 +37,7 @@ describe('F-163 notifications',()=>{
   const base={cats,sums:{a:50,b:80,c:120},planned:300,income:300,log:[],me:'u1',names:{u2:'Wife'},prefs:{},lastSeen:null,setup:{},pending:false,fmt,status,lastVerifiedBackup:Date.now()};
   it('lists watch and over alerts',()=>{const n=buildNotes(base).map(x=>x.id);expect(n).toEqual(['w-b','o-c']);});
   it('respects per-user preferences',()=>{expect(buildNotes({...base,prefs:{warn:false,over:false}})).toEqual([]);});
-  it('flags allocation above income and skipped setup',()=>{const n=buildNotes({...base,planned:301,setup:{midMonth:'skipped'}}).map(x=>x.id);expect(n).toContain('alloc');expect(n).toContain('setup-mid');});
+  it('flags allocation above income and any open setup step',()=>{const n=buildNotes({...base,planned:301,setupOpen:[{id:'midMonth',label:'Already spent this period',state:'skipped'}]}).map(x=>x.id);expect(n).toContain('alloc');expect(n).toContain('setup');});
   it('adds the monthly goal estimate reminder',()=>{const n=buildNotes({...base,goals:[{id:'goal-bike',kind:'alert',level:'warn',title:'Refresh the Bike estimate',text:'Old estimate'}]}).map(x=>x.id);expect(n).toContain('goal-bike');});
   it('adds sinking-fund reminders',()=>{const n=buildNotes({...base,sinking:[{id:'sink-av',kind:'alert',level:'warn',title:'Sinking fund due: Avurudu',text:'Rs. 5,000 still to save'}]}).map(x=>x.id);expect(n).toContain('sink-av');});
   it('partner changes are unread only after lastSeen; own changes are hidden',()=>{

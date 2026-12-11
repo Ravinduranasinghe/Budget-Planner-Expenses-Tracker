@@ -1,15 +1,15 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
-import {collection,doc,onSnapshot,query,orderBy,limit,where,waitForPendingWrites} from 'firebase/firestore';import {entryState,syncSummary,onSyncFailure} from './lib/sync';
+import {collection,doc,onSnapshot,query,orderBy,limit,where,startAfter,getDocs,waitForPendingWrites} from 'firebase/firestore';import {entryState,syncSummary,onSyncFailure,reportFailure,isWriteFailure} from './lib/sync';
 import {auth,db,provider} from './firebase';
-import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,skipSetup} from './data';
+import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,setSetupStep} from './data';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
 import {debtSubLines} from './lib/debt';
-import History from './screens/History';import {tagCounts} from './lib/tags';import {status,thresholdsOf,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
+import History from './screens/History';import {mergeHistory,historyCursor} from './lib/history';import SetupScreen,{SetupCard} from './screens/Setup';import {setupRows} from './lib/setup';import {tagCounts} from './lib/tags';import {status,thresholdsOf,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
 import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays,addDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';import {goalReminders} from './phase4/goals';import {sinkingReminders} from './phase4/sinking';import {healthIssues,buildDigest,weekKey} from './phase4/health';import Health from './screens/Health';import Insights from './screens/Insights';import {saveInsightSettings} from './data9';import {checkIn,checkinNote,unusualNotes,unusualSettings} from './phase5/insights';import {loadExpenseHistory,loadPeriodSums,loadPastItems} from './data9';import {shiftPeriodId} from './phase4/reports';import Scan from './screens/Scan';import Import from './screens/Import';import {getPrivacy,moneyFor} from './lib/privacy';import {dueItems,dueNote} from './phase6/shopping';import Receipts,{Attach} from './screens/Receipts';import DigestCard from './screens/Digest';import Period from './screens/Period';
-import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
+import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg,fire} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
   const [user,setUser]=useState(undefined),[hh,setHh]=useState(undefined),[err,setErr]=useState(''),[locked,setLocked]=useState(()=>hasPin());
@@ -25,15 +25,15 @@ export default function App(){
 
 function Setup({user,onDone}){
   const [code,setCode]=useState(''),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
-  const run=f=>async()=>{setBusy(true);setErr('');try{await f();await onDone();}catch(e){setErr(e.message);}setBusy(false);};
+  const run=f=>async()=>{setBusy(true);setErr('');try{await f();await onDone();}catch(e){if(isWriteFailure(e))reportFailure(globalThis.crypto?.randomUUID?.()||`setup-${Date.now()}`,e);setErr(e.message);}setBusy(false);};
   return <main><h1>Set up your household</h1>
     <div className="card"><h2>Start a new household</h2><p className="mu">Seeds the Rs. 152,000 plan.</p><button disabled={busy} onClick={run(()=>createHousehold(user))}>Create household</button></div>
     <div className="card"><h2>Join with an invite code</h2><input placeholder="Invite code" value={code} onChange={e=>setCode(e.target.value)}/><br/><br/><button className="ghost" disabled={busy||!code} onClick={run(()=>joinHousehold(user,code))}>Join</button></div>
     <p className="mu">{err}</p></main>;
 }
 
-const TITLES={vault:'Documents',calendar:'Calendar',bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',import:'Import from CSV',scan:'Scan a bill',receipts:'Receipts',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds and goals',accounts:'Accounts',split:'Split a purchase',reports:'Reports',period:'Month close',health:'Health check',insights:'Insights'};
-const TAB={vault:'more',calendar:'more',bills:'more',debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more',reports:'more',period:'more',health:'more',insights:'more',scan:'more',receipts:'more',import:'more'};
+const TITLES={vault:'Documents',calendar:'Calendar',bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',setup:'Setup checklist',inbox:'Alerts',history:'Adjustment history',import:'Import from CSV',scan:'Scan a bill',receipts:'Receipts',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds and goals',accounts:'Accounts',split:'Split a purchase',reports:'Reports',period:'Month close',health:'Health check',insights:'Insights'};
+const TAB={vault:'more',calendar:'more',bills:'more',debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',setup:'more',history:'more',settings:'more',pawn:'more',backup:'more',reports:'more',period:'more',health:'more',insights:'more',scan:'more',receipts:'more',import:'more'};
 
 function Home({user,hh,onSignOut,onSwitched}){
   const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]),[sources,setSources]=useState([]),[receipts,setReceipts]=useState([]),[tpl,setTpl]=useState([]),[pawns,setPawns]=useState([]),[lists,setLists]=useState([]),[itemsByList,setItemsByList]=useState({}),[listId,setListId]=useState(null),[past,setPast]=useState([]),[prevSums,setPrevSums]=useState([]),[expHistory,setExpHistory]=useState([]),[scans,setScans]=useState([]),[oneScan,setOneScan]=useState(null),[revealed,setRevealed]=useState(false),[households,setHouseholds]=useState([]);
@@ -42,6 +42,8 @@ function Home({user,hh,onSignOut,onSwitched}){
   const [vault,setVault]=useState([]);
   const [H,setH]=useState(hh),[hReady,setHReady]=useState(false),[period,setPeriod]=useState(undefined);
   const [modal,setModal]=useState(null),[f,setF]=useState(EMPTY),[view,setView]=useState('home'),[invite,setInvite]=useState(hh.inviteCode||''),[pending,setPending]=useState(false),[undo,setUndo]=useState(null),[q,setQ]=useState('');
+  // F-73: the live listener carries the newest 50; older pages are loaded on demand into this state.
+  const [olderLog,setOlderLog]=useState([]),[moreBusy,setMoreBusy]=useState(false),[noMoreLog,setNoMoreLog]=useState(false);
   // F-180: when this phone last heard from the server, writes the server refused, and when each entry first showed as waiting.
   const [lastSyncAt,setLastSync]=useState(()=>{try{return +localStorage.getItem('last-sync-'+hh.id)||null}catch{return null}}),[failed,setFailed]=useState([]),[tick,setTick]=useState(0),[chk,setChk]=useState(''),since=useRef({});
   const markSynced=()=>{const t=Date.now();setLastSync(t);try{localStorage.setItem('last-sync-'+hh.id,String(t))}catch{}};
@@ -111,7 +113,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   useEffect(()=>{if(view!=='shop')return;let on=true;loadPastItems(hh.id,p.id).then(x=>on&&setPast(x)).catch(e=>console.error('past items',e));return()=>{on=false;};},[view,hh.id,p.id]);
   // F-61: ledgers are only listened to while the Funds screen is open (quota-safe, F-189).
   useEffect(()=>{
-    if(view!=='funds')return;
+    if(view!=='funds'&&view!=='period')return;
     const u=FUND_IDS.map(fid=>onSnapshot(query(collection(db,'households',hh.id,'funds',fid,'ledger'),orderBy('seq','desc'),limit(60)),s=>setLedgers(l=>({...l,[fid]:s.docs.map(d=>({id:d.id,...d.data()}))}))));
     return()=>u.forEach(f=>f());
   },[view,hh.id]);
@@ -122,6 +124,11 @@ function Home({user,hh,onSignOut,onSwitched}){
   useEffect(()=>{if(devices.find(d=>d.id===dev.id)?.revoked){resetDevice();clearPin();onSignOut();}},[devices]);
 
   const cats=useMemo(()=>active(allCats),[allCats]),users=useMemo(()=>Object.fromEntries(Object.entries(usersRaw).map(([k,v])=>[k,v.name||'?'])),[usersRaw]);
+  const allLog=useMemo(()=>mergeHistory(log,olderLog),[log,olderLog]);
+  // F-152: every setup step has the same done/skipped/resume state; auto-detection finishes steps as the data arrives.
+  const setup=useMemo(()=>setupRows({setup:H.setup,members:H.members||hh.members||[],sources,accounts,funds}),[H.setup,H.members,hh.members,sources,accounts,funds]);
+  const setupOpen=useMemo(()=>setup.filter(s=>s.state!=='done'),[setup]);
+  const openSetupStep=s=>{if(s.modal)setModal({t:s.modal});else if(s.go)setView(s.go);};
   // F-19: the first period starts by itself; later ones ask once, then keep a snapshot of the plan.
   useEffect(()=>{
     if(!hReady||period!==null||!cats.length||started.current===p.id)return;
@@ -143,15 +150,29 @@ function Home({user,hh,onSignOut,onSwitched}){
   const runOut=useMemo(()=>{const n=dueNote(dueItems(tpl,today,Object.values(itemsByList).flat()));return n?[n]:[];},[tpl,today,itemsByList]);
   const goalNotes=useMemo(()=>goalReminders(funds,today),[funds,today]);
   const sinkNotes=useMemo(()=>sinkingReminders(funds,today),[funds,today]);
-  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,thresholds:thresholdsOf(H),pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today),goals:[...goalNotes,...insightNotes,...runOut],sinking:sinkNotes}),[runOut,insightNotes,vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,H.thresholds,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc,goalNotes,sinkNotes]);
+  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setupOpen,pending,fmt,status,thresholds:thresholdsOf(H),pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today),goals:[...goalNotes,...insightNotes,...runOut],sinking:sinkNotes}),[runOut,insightNotes,vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,setupOpen,H.thresholds,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc,goalNotes,sinkNotes]);
   const alerts=unreadCount(notes);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);
   const online=typeof navigator==='undefined'||navigator.onLine!==false;
   const sync=useMemo(()=>syncSummary({rows:[...exps,...(pending&&!exps.some(e=>e.pending)?[{id:'_summary',pending:true}]:[])],failed,online,lastSyncAt,since:since.current}),[exps,pending,failed,online,lastSyncAt,tick]);
-  const retryFailed=()=>{const list=failed;setFailed([]);list.forEach(f=>f.retry&&f.retry());},
+  const retryFailed=()=>{const list=failed;setFailed([]);const retries=list.filter(f=>f.retry);if(retries.length)retries.forEach(f=>f.retry());else checkSync();},
     checkSync=async()=>{setChk('Checking…');const ok=await Promise.race([waitForPendingWrites(db).then(()=>true,()=>false),new Promise(r=>setTimeout(()=>r(false),8000))]);
       if(ok){markSynced();since.current={};setChk('');setTick(t=>t+1);}else setChk('Still waiting. Check your connection and keep the app open; it will finish by itself.');};
+  // F-73: one quota-safe page at a time. The listener stays at 50; "Load older" appends the next page.
+  const loadMoreHistory=async()=>{
+    if(moreBusy||noMoreLog)return;
+    const at=historyCursor(allLog);
+    if(!at){setNoMoreLog(true);return;}
+    setMoreBusy(true);
+    try{
+      const snap=await getDocs(query(collection(db,'households',hh.id,'history'),orderBy('at','desc'),startAfter(at),limit(50)));
+      const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
+      setOlderLog(x=>mergeHistory(x,rows));
+      if(snap.size<50)setNoMoreLog(true);
+    }catch(e){alert('Could not load older changes: '+e.message);}
+    finally{setMoreBusy(false);}
+  };
   const health=useMemo(()=>healthIssues({cats,period,today,bills:billDue,contributions:contribRows,funds,accounts,recs,H,pending,online}),[cats,period,today,billDue,contribRows,funds,accounts,recs,H,pending,online]);
   const billSoon=useMemo(()=>occurrences(bills,billMonths,today,addDays(today,14).slice(0,7)).filter(r=>r.days>=0&&r.days<=14&&r.left>0&&r.state!=='paid'&&r.state!=='skipped'),[bills,billMonths,today]);
   const digest=useMemo(()=>buildDigest({period,cats,sums,dueRows:billSoon,pending,online,lastBackupError:H.lastBackupError,lastVerifiedBackup:H.lastVerifiedBackup,today}),[period,cats,sums,billSoon,pending,online,H.lastBackupError,H.lastVerifiedBackup,today]);
@@ -159,7 +180,8 @@ function Home({user,hh,onSignOut,onSwitched}){
   const methods=H.methods?.length?H.methods:METHODS,recent=useMemo(()=>recentCategories(exps),[exps]);
   const shown=filterExpenses(exps,f).filter(x=>!q||`${x.note} ${x.merchant} ${name(x.categoryId)} ${x.method} ${x.amount}`.toLowerCase().includes(q.toLowerCase()));
   const liveEdit=modal?.t==='edit'?exps.find(e=>e.id===modal.x.id):null,changed=!!liveEdit&&(liveEdit.rev||0)!==(modal.x.rev||0);
-  const doUndo=x=>{deleteExpense(hh.id,user,x,'undo').catch(e=>alert(conflictMsg(e)));setUndo(null);};
+  const fail=(e,retry)=>{if(isWriteFailure(e))reportFailure(globalThis.crypto?.randomUUID?.()||`app-${Date.now()}`,e,retry);alert(conflictMsg(e));};
+  const doUndo=x=>{deleteExpense(hh.id,user,x,'undo').catch(e=>fail(e));setUndo(null);};
   const onSaved=x=>{setUndo(x);setTimeout(()=>setUndo(u=>u?.id===x.id?null:u),10000);};
   const tab=TAB[view]||view;
   const go=v=>{setOneScan(null);setView(v);};
@@ -170,7 +192,8 @@ function Home({user,hh,onSignOut,onSwitched}){
   // A list just created may not be in the snapshot yet; fall back to the monthly one.
   const list=lists.find(l=>l.id===listId)||lists.find(l=>l.id===listIdFor(p.id))||null;
   const expMap=Object.fromEntries(exps.map(e=>[e.id,e]));
-  if(view==='more')return <main>{head}<More onGo={go} badge={{bills:billDue.length,backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0,health:health.length}}/></main>;
+  if(view==='more')return <main>{head}<More onGo={go} badge={{bills:billDue.length,backup:backupStale?'!':0,pawn:soon.length,funds:pendC>0?'!':0,health:health.length,setup:setupOpen.length||0}}/></main>;
+  if(view==='setup')return <main>{head}<SetupScreen steps={setup} onOpen={openSetupStep} onSkip={k=>fire(setSetupStep(hh.id,user,k,'skipped'))} onDone={k=>fire(setSetupStep(hh.id,user,k,'done'))} onGo={go}/></main>;
   if(view==='debts')return <main>{head}<Debts hid={hh.id} user={user} startDay={startDay} today={today} debts={debts} pawns={pawns} payments={debtPays} methods={methods} accounts={accounts.filter(a=>!a.archived)}/></main>;
   if(view==='bills')return <main>{head}<Bills hid={hh.id} user={user} startDay={startDay} today={today} bills={bills} rows={billRows} cats={cats} accounts={accounts.filter(a=>!a.archived)} methods={methods}/></main>;
   if(view==='calendar')return <main>{head}<Calendar today={today} bills={bills} billMonths={billMonths} pawns={pawns} debts={debts} vault={vault} funds={funds} onGo={setView}/></main>;
@@ -182,9 +205,9 @@ function Home({user,hh,onSignOut,onSwitched}){
   if(view==='scan')return <main>{head}<Scan hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} receipts={scans} expenses={exps} template={tpl}
     listItems={Object.entries(itemsByList).flatMap(([listId,l])=>l.map(i=>({...i,listId})))} onDone={()=>setView('home')}/></main>;
   if(view==='import')return <main>{head}<Import hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} methods={methods}/></main>;
-  if(view==='insights')return <main>{head}<Insights cats={cats} sums={sums} period={p} today={today} H={H} tpl={tpl} items={Object.values(itemsByList).flat()} debts={debts} funds={funds} income={income} payments={debtPays} history={prevSums.map(x=>x.sums)} onSuggest={r=>{const c=cats.find(x=>x.id===r.id);if(c&&confirm(`Change ${c.name} from ${fmt(c.planned)} to ${fmt(r.suggested)}?`))setPlanned(hh.id,user,c,r.suggested,'Suggested from the 3-month average',p.id).catch(e=>alert(e.message));}} onSettings={x=>saveInsightSettings(hh.id,x).catch(e=>console.error('insight settings',e))}/></main>;
+  if(view==='insights')return <main>{head}<Insights cats={cats} sums={sums} period={p} today={today} H={H} tpl={tpl} items={Object.values(itemsByList).flat()} debts={debts} funds={funds} income={income} payments={debtPays} history={prevSums.map(x=>x.sums)} onSuggest={r=>{const c=cats.find(x=>x.id===r.id);if(c&&confirm(`Change ${c.name} from ${fmt(c.planned)} to ${fmt(r.suggested)}?`))setPlanned(hh.id,user,c,r.suggested,'Suggested from the 3-month average',p.id).catch(e=>fail(e));}} onSettings={x=>saveInsightSettings(hh.id,x).catch(e=>console.error('insight settings',e))}/></main>;
   if(view==='health')return <main>{head}<Health issues={health} today={today} period={period} onGo={setView}/></main>;
-  if(view==='period')return <main>{head}<Period hid={hh.id} user={user} startDay={startDay} today={today} period={period} p={p} cats={cats} allCats={allCats} sums={sums} income={inc} receipts={receipts} bills={bills} billMonths={billMonths} contribRows={contribRows} funds={funds} accounts={accounts} debts={debts} pawns={pawns} H={H} recs={recs} onGo={setView}/></main>;
+  if(view==='period')return <main>{head}<Period hid={hh.id} user={user} startDay={startDay} today={today} period={period} p={p} cats={cats} allCats={allCats} sums={sums} income={inc} receipts={receipts} bills={bills} billMonths={billMonths} contribRows={contribRows} funds={funds} accounts={accounts} debts={debts} pawns={pawns} draws={Object.values(ledgers).flat()} H={H} recs={recs} onGo={setView}/></main>;
   if(view==='split')return <main>{head}<Split hid={hh.id} user={user} startDay={startDay} today={today} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} onDone={()=>setView('home')}/></main>;
   if(view==='income')return <main>{head}<Income hid={hh.id} user={user} period={p} summary={inc} users={users} today={today}/></main>;
   if(view==='shop')return <main>{head}<Shop hid={hh.id} user={user} startDay={startDay} today={today} period={p} list={list} lists={lists} onList={setListId} past={past} items={itemsByList[list?.id]||[]} template={tpl} allItems={Object.values(itemsByList).flat()} expMap={expMap} sums={sums} cats={allCats} methods={methods}/></main>;
@@ -193,7 +216,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={income} pid={p.id} debts={debts}/></main>;
   if(view==='inbox')return <main>{head}<Inbox notes={notes} prefs={me.prefs} onPrefs={pr=>savePrefs(hh.id,user.uid,pr)} onSeen={()=>markSeen(hh.id,user.uid)}/></main>;
   if(view==='settings')return <main>{head}<Settings hid={hh.id} user={user} H={H} devices={devices} dev={dev} methods={methods} p={p} catName={name} onSignOut={onSignOut}/></main>;
-  if(view==='history')return <main>{head}<History log={log} users={users} name={name} fmt={fmt}/></main>;
+  if(view==='history')return <main>{head}<History log={allLog} users={users} name={name} fmt={fmt} onMore={loadMoreHistory} more={moreBusy} end={noMoreLog}/></main>;
 
   const privacy=getPrivacy(),hidden=privacy&&!revealed,money=moneyFor(hidden);
   return <main>
@@ -211,10 +234,8 @@ function Home({user,hh,onSignOut,onSwitched}){
     {backupStale&&<div className="warnbox">{H.lastBackupError?'The last backup failed.':H.lastVerifiedBackup?'The last verified backup is older than 24 hours.':'No verified backup yet.'} <button className="ghost sm" onClick={()=>setView('backup')}>Back up now</button></div>}
     {inc.late.length>0&&<div className="warnbox">Income not received yet: {inc.late.map(r=>`${r.s.name} (due ${r.due})`).join(', ')}. <button className="ghost sm" onClick={()=>setView('income')}>Open</button></div>}
     {newPeriod&&<div className="infobox"><b>New period: {p.label}</b><p className="mu">Start it with last month's budget: {money(planned)} across {cats.length} categories. You can adjust anything and every change is logged.</p>
-      <div style={{display:'flex',gap:6}}><button onClick={()=>startPeriod(H.id,user,p,cats,H.lastPeriod).catch(e=>alert(e.message))}>Start with last month's budget</button><button className="ghost" onClick={()=>setView('plan')}>Review plan first</button></div></div>}
-    {H.setup?.midMonth===undefined&&<div className="infobox"><b>Starting mid-month?</b><p className="mu">Enter what you have already spent this period so Remaining is right. The budget stays full.</p>
-      <div style={{display:'flex',gap:6}}><button onClick={()=>setModal({t:'open'})}>Enter amounts</button><button className="ghost" onClick={()=>skipSetup(hh.id,'midMonth').catch(e=>alert(e.message))}>Skip for now</button></div></div>}
-    {H.setup?.midMonth==='skipped'&&<p className="mu">Setup: already-spent amounts not entered. <button className="ghost sm" onClick={()=>setModal({t:'open'})}>Finish</button></p>}
+      <div style={{display:'flex',gap:6}}><button onClick={()=>startPeriod(H.id,user,p,cats,H.lastPeriod).catch(e=>fail(e))}>Start with last month's budget</button><button className="ghost" onClick={()=>setView('plan')}>Review plan first</button></div></div>}
+    {setupOpen.length>0&&<SetupCard steps={setup} onOpen={openSetupStep} onSkip={k=>fire(setSetupStep(hh.id,user,k,'skipped'))} onGo={()=>setView('setup')}/>}
     <div className="card"><div className="row"><span>Expected income</span><b>{money(income)}</b></div><div className="row"><span>Received</span><b>{money(inc.received)}</b></div><div className="row"><span>Allocated</span><b>{money(planned)}</b></div><div className="row"><span>Unallocated</span><b>{money(un)}</b></div>
       {un<0&&<p style={{color:'var(--over)'}}>⚠ Allocated exceeds income by {money(-un)}</p>}
       <div className="row"><span>Safe daily spend</span><b>{money(sum.safeDaily)}</b></div>{sum.overBy>0&&<p style={{color:'var(--over)'}}>Over by {money(sum.overBy)}</p>}
@@ -237,13 +258,13 @@ function Home({user,hh,onSignOut,onSwitched}){
       <div className="mu">{name(x.categoryId)}{x.subId?` › ${subName(x.categoryId,x.subId)}`:''} · {x.method} · {x.paidByName||'—'}{x.note?` · ${x.note}`:''}</div>
       {(()=>{const st=entryState(x,{online,since:since.current[x.id]});return <div className="mu" data-sync={st.key} style={{fontSize:'.75rem'}}>{st.key==='synced'?'✓ ':''}{st.label}</div>;})()}
       {x.receiptId?<button className="ghost sm" onClick={()=>{setOneScan(x.receiptId);setView('receipts');}}>Receipt</button>:!x.deleted&&!x.opening&&<Attach hid={hh.id} user={user} expense={x}/>}
-      {x.billKey?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this bill payment?')&&undoBillPayment(hh.id,user,x).catch(e=>alert(e.message))}>Undo bill payment</button>)
-      :x.reserve?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this set-aside?')&&undoSetAside(hh.id,user,x).catch(e=>alert(e.message))}>Undo set-aside</button>)
-      :isFundLinked(x)?(x.fundId&&!x.deleted?<span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.)');const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>alert(e.message));}}>Refund</button><button className="ghost sm" onClick={()=>{const r=prompt('Why reverse this draw? The money goes back to the fund.');if(r)reverseDraw(hh.id,user,x,r).catch(e=>alert(e.message));}}>Reverse draw</button></span>:x.contribution&&!x.deleted?<button className="ghost sm" onClick={()=>setView('funds')}>Undo in Funds</button>:x.debtPayment&&!x.deleted?<button className="ghost sm" onClick={()=>setView('debts')}>Void in Debts</button>:null)
-      :x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x).catch(e=>alert(conflictMsg(e)))}>Restore</button>
+      {x.billKey?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this bill payment?')&&undoBillPayment(hh.id,user,x).catch(e=>fail(e))}>Undo bill payment</button>)
+      :x.reserve?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this set-aside?')&&undoSetAside(hh.id,user,x).catch(e=>fail(e))}>Undo set-aside</button>)
+      :isFundLinked(x)?(x.fundId&&!x.deleted?<span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.)');const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>fail(e));}}>Refund</button><button className="ghost sm" onClick={()=>{const r=prompt('Why reverse this draw? The money goes back to the fund.');if(r)reverseDraw(hh.id,user,x,r).catch(e=>fail(e));}}>Reverse draw</button></span>:x.contribution&&!x.deleted?<button className="ghost sm" onClick={()=>setView('funds')}>Undo in Funds</button>:x.debtPayment&&!x.deleted?<button className="ghost sm" onClick={()=>setView('debts')}>Void in Debts</button>:null)
+      :x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x).catch(e=>fail(e))}>Restore</button>
         :<span style={{display:'flex',gap:6}}>{!x.refunded&&<button className="ghost sm" onClick={()=>setModal({t:'edit',x})}>Edit</button>}
-          <button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.), up to '+(x.amount-(x.refunded||0)));const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>alert(e.message));}}>Refund</button>
-          <button className="ghost sm" onClick={()=>confirm('Delete this expense? You can restore it for 30 days.')&&deleteExpense(hh.id,user,x).catch(e=>alert(conflictMsg(e)))}>Delete</button></span>}
+          <button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.), up to '+(x.amount-(x.refunded||0)));const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>fail(e));}}>Refund</button>
+          <button className="ghost sm" onClick={()=>confirm('Delete this expense? You can restore it for 30 days.')&&deleteExpense(hh.id,user,x).catch(e=>fail(e))}>Delete</button></span>}
     </div>)}
     <div className="card"><h2>Invite your wife</h2>
       {invite?<><p style={{wordBreak:'break-all'}}><b>{invite}</b></p>
@@ -262,7 +283,7 @@ function Home({user,hh,onSignOut,onSwitched}){
 function Move({cats,hh,user,pid,onClose}){
   const [from,setFrom]=useState(''),[to,setTo]=useState(''),[amt,setAmt]=useState(''),[why,setWhy]=useState(''),[err,setErr]=useState('');
   const ok=from&&to&&from!==to&&+amt>0&&why.trim();
-  const go=async()=>{if(!navigator.onLine)return setErr('Needs a connection.');try{await transferBudget(hh.id,user,pid,from,to,Math.round(+amt),why.trim());onClose();}catch(e){setErr(e.message);}};
+  const go=async()=>{if(!navigator.onLine)return setErr('Needs a connection.');try{await transferBudget(hh.id,user,pid,from,to,Math.round(+amt),why.trim());onClose();}catch(e){if(isWriteFailure(e))reportFailure(globalThis.crypto?.randomUUID?.()||`move-${Date.now()}`,e);setErr(e.message);}};
   const Sel=({v,set,ph})=><select value={v} onChange={e=>set(e.target.value)}><option value="">{ph}</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>;
   return <div className="sheet" onClick={onClose}><div onClick={e=>e.stopPropagation()}><h2>Move money</h2>
     <Sel v={from} set={setFrom} ph="From (covers it)"/><Sel v={to} set={setTo} ph="To (gets room)"/>

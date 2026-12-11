@@ -10,10 +10,14 @@ import {HousingPhases} from './Housing';
 import {SinkingPanel} from './Sinking';
 import {leaseDue} from '../lib/bike';
 import {Sheet,fire,whole,digits} from './ui';
+import {reportFailure,isWriteFailure} from '../lib/sync';
 const bn=id=>BUCKETS.find(b=>b.id===id)?.name||id;
 const TYPE={opening:'Opening',contribution:'Contribution',withdrawal:'Draw',adjustment:'Adjustment',reversal:'Reversal',refund:'Refund',repayment:'Repayment'};
 const online=()=>navigator.onLine;
-const run=async(p,done)=>{if(!online()){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){alert(e.message);}};
+const run=async(p,done)=>{if(!online()){alert('This needs a connection.');return;}try{await p;done&&done();}catch(e){
+  if(isWriteFailure(e))reportFailure(globalThis.crypto?.randomUUID?.()||`fund-${Date.now()}`,e);
+  alert(e.message);
+}};
 
 // F-60/F-61 fund balance and ledger, F-62 savings buckets, F-69/F-70 draws, F-76 contributions (Pending until Transferred), F-132 account mapping.
 export default function Funds({hid,user,startDay,today,period,cats,funds,contribs,ledgers,accounts,methods,debts=[]}){
@@ -49,10 +53,10 @@ export default function Funds({hid,user,startDay,today,period,cats,funds,contrib
           {!f.openingSet&&<button className="ghost sm" onClick={()=>setSheet({t:'open',r})}>Opening balance</button>}
           <button className="ghost sm" onClick={()=>setSheet({t:'adj',r})}>Adjust</button>
           {acc.length>0&&<select aria-label={`Account holding ${r.name}`} style={{width:'auto',minHeight:36}} value={f.accountId||''} onChange={e=>run(mapFundAccount(hid,user,r.fundId,e.target.value))}><option value="">Held in…</option>{acc.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}</div>
-        {owed.length>0&&<div className="sub"><div className="mu">Drawn and not yet repaid</div>{owed.map(w=><div key={w.id} className="row mu"><span>{w.date} · {w.reason||'Draw'} · {fmt(w.left)} of {fmt(w.drawn)} left</span><button className="ghost sm" onClick={()=>setSheet({t:'repay',fid:r.fundId,w})}>Repay</button></div>)}</div>}
+        {owed.length>0&&<div className="sub"><div className="mu">Drawn and not yet repaid <span className="badge">to repay</span></div>{owed.map(w=><div key={w.id} className="row mu"><span>{w.date} · {w.reason||'Draw'} · {fmt(w.left)} of {fmt(w.drawn)} left</span><button className="ghost sm" onClick={()=>setSheet({t:'repay',fid:r.fundId,w})}>Repay</button></div>)}</div>}
         <details><summary className="mu">Ledger ({led.length})</summary>
           {led.length===0&&<p className="mu">No entries yet.</p>}
-          {[...led].reverse().slice(0,30).map(e=><div key={e.id} className="row mu" style={{padding:'3px 0'}}><span>{e.date} · {TYPE[e.type]||e.type}{e.bucket?` · ${bn(e.bucket)}`:''}{e.reason?` · ${e.reason}`:''}</span><span>{e.amount>0?'+':'−'}{fmt(Math.abs(e.amount))} → {fmt(e.running)}</span></div>)}</details>
+          {[...led].reverse().slice(0,30).map(e=><div key={e.id} className="row mu" style={{padding:'3px 0'}}><span>{e.date} · {TYPE[e.type]||e.type}{e.toRepay?' - to repay':''}{e.bucket?` · ${bn(e.bucket)}`:''}{e.reason?` · ${e.reason}`:''}</span><span>{e.amount>0?'+':'−'}{fmt(Math.abs(e.amount))} → {fmt(e.running)}</span></div>)}</details>
       </div>;})}
     <button className="ghost" onClick={check} disabled={chk?.busy}>{chk?.busy?'Checking…':'Check fund balances against the ledger'}</button>
     {chk?.err&&<p className="warnbox overbox">{chk.err}</p>}
@@ -76,7 +80,7 @@ function Contrib({r,f,acc,today,onSave,onClose}){
     <button disabled={!(+a>0)||!d} onClick={()=>onSave({amount:whole(a),bucket:r.fundId==='savings'?b:null,fromAccountId:from||null,date:d})}>Mark transferred</button></Sheet>;
 }
 function Draw({fid,funds,cats,acc,methods,today,onSave,onClose}){
-  const [f,setF]=useState(fid),[b,setB]=useState(fid==='savings'?'s-emg':''),[a,setA]=useState(''),[why,setWhy]=useState(''),[tag,setTag]=useState('Medical'),[m,setM]=useState(methods[0]),[d,setD]=useState(today);
+  const [f,setF]=useState(fid),[b,setB]=useState(fid==='savings'?'s-emg':''),[a,setA]=useState(''),[why,setWhy]=useState(''),[tag,setTag]=useState('Medical'),[m,setM]=useState(methods[0]),[d,setD]=useState(today),[repay,setRepay]=useState(true);
   const n=whole(a),fund=funds[f]||{},short=n>0&&((fund.balance||0)<n||(f==='savings'&&b&&(fund.buckets?.[b]||0)<n)),sug=n>0&&short?suggestDraw(funds,n):null;
   const name=id=>cats.find(c=>c.id===id)?.name||id;
   return <Sheet title="Draw from a fund" onClose={onClose}>
@@ -88,8 +92,10 @@ function Draw({fid,funds,cats,acc,methods,today,onSave,onClose}){
     <input placeholder="Reason (required)" value={why} onChange={e=>setWhy(e.target.value)}/>
     <select aria-label="Payment method" value={m} onChange={e=>setM(e.target.value)}>{methods.map(x=><option key={x}>{x}</option>)}</select>
     <input type="date" aria-label="Date" value={d} onChange={e=>setD(e.target.value)}/>
+    <label className="row" style={{alignItems:'flex-start'}}><input type="checkbox" checked={repay} onChange={e=>setRepay(e.target.checked)} style={{width:'auto',minHeight:0,marginTop:3}}/>
+      <span>Mark this draw <b>"to repay"</b><br/><span className="mu">It then appears under "Drawn and not yet repaid", and month close suggests paying it back from leftovers. Leave it unticked for a draw you do not intend to repay.</span></span></label>
     {short&&<div className="warnbox overbox" role="alert">Not enough in {name(f)}{f==='savings'&&b?` (${bn(b)})`:''}. {sug?`${name(sug.fundId)}${sug.bucket?` (${bn(sug.bucket)})`:''} can cover it.`:'No fund can cover this amount.'}</div>}
-    <button disabled={!(n>0)||!why.trim()||short} onClick={()=>onSave({fid:f,bucket:f==='savings'?b:null,amount:n,reason:why.trim(),tag,method:m,date:d})}>Draw {n>0?fmt(n):''}</button></Sheet>;
+    <button disabled={!(n>0)||!why.trim()||short} onClick={()=>onSave({fid:f,bucket:f==='savings'?b:null,amount:n,reason:why.trim(),tag,method:m,date:d,toRepay:repay})}>Draw {n>0?fmt(n):''}</button></Sheet>;
 }
 // F-71: pay a draw back into the fund it came from, in part or in full.
 function Repay({w,acc,today,onSave,onClose}){
