@@ -1,9 +1,9 @@
 import React,{useState} from 'react';
 import {createMonthList,createList,newListId,newTemplateId,saveItem,removeItem,saveTemplateItem,removeTemplateItem,tickItem,untickItem,loadExpense} from '../data';
-import {fmt} from '../lib/money';import {TAGS,listTotals,itemExpenseId,listIdFor,quickItem} from '../lib/shop';
+import {fmt,round2} from '../lib/money';import {TAGS,listTotals,itemExpenseId,listIdFor,quickItem} from '../lib/shop';
 import {ITEM_SUBS,frequentItems} from '../phase5/insights';
 import {shareText,dueItems} from '../phase6/shopping';
-import {Sheet,Seg,fire,whole,digits,conflictMsg} from './ui';
+import {Sheet,Seg,fire,whole,digits,cash,cleanAmount,conflictMsg} from './ui';
 
 // F-50..F-54, F-57. Ticking asks for the price, then creates exactly one expense (fixed id), so a retry or a second phone cannot double count.
 export default function Shop({hid,user,startDay,today,period,list,items,template,expMap,sums,cats,methods,lists=[],onList,past=[],allItems=items}){
@@ -71,24 +71,24 @@ function Forms({sheet,setSheet,hid,user,list,template,methods,doTick}){
   return null;
 }
 function Tick({it,methods,onSave,onClose}){
-  const [p,setP]=useState(String(Math.round((it.lastPrice||it.planned||0)*(it.qty||1))||'')),[m,setM]=useState(methods[0]),[store,setStore]=useState(it.store||'');
+  const [p,setP]=useState(String(round2((it.lastPrice||it.planned||0)*(it.qty||1))||'')),[m,setM]=useState(methods[0]),[store,setStore]=useState(it.store||'');
   const t=TAGS[it.tag||'essentials'];
   return <Sheet title={`Bought ${it.name}`} onClose={onClose}>
-    <label className="mu">Total paid (Rs.)<input className="amt" inputMode="numeric" autoFocus value={p} onChange={e=>setP(digits(e.target.value))}/></label>
+    <label className="mu">Total paid (Rs.)<input className="amt" inputMode="decimal" autoFocus value={p} onChange={e=>setP(cleanAmount(e.target.value))}/></label>
     <p className="mu">{it.qty||1} {it.unit||''} · last price each {fmt(it.lastPrice||0)} · planned each {fmt(it.planned||0)}. Creates one expense in {t.label==='Food'?'Food':'Monthly essentials'}.</p>
     <input placeholder="Store (optional)" value={store} onChange={e=>setStore(e.target.value)}/>
     <select aria-label="Payment method" value={m} onChange={e=>setM(e.target.value)}>{methods.map(x=><option key={x}>{x}</option>)}</select>
-    <button disabled={!(+p>0)} onClick={()=>onSave({price:whole(p),method:m,store:store.trim()})}>Save and tick</button></Sheet>;
+    <button disabled={!(+p>0)} onClick={()=>onSave({price:cash(p),method:m,store:store.trim()})}>Save and tick</button></Sheet>;
 }
 function ItemForm({it,tpl,onSave,onRemove,onClose}){
   const [name,setName]=useState(it?.name||''),[qty,setQty]=useState(String(it?.qty??1)),[unit,setUnit]=useState(it?.unit||''),[pl,setPl]=useState(String(it?.planned??'')),[store,setStore]=useState(it?.store||''),[note,setNote]=useState(it?.note||''),[tag,setTag]=useState(it?.tag||'essentials'),[toTpl,setToTpl]=useState(false),[sb,setSb]=useState(it?.sub||'Grocery'),[every,setEvery]=useState(it?.every?String(it.every):'');
-  const v=()=>({name:name.trim(),qty:+qty>0?+qty:1,unit:unit.trim(),planned:whole(pl),store:store.trim(),note:note.trim(),tag,sub:sb,every:whole(every)});
+  const v=()=>({name:name.trim(),qty:+qty>0?+qty:1,unit:unit.trim(),planned:cash(pl),store:store.trim(),note:note.trim(),tag,sub:sb,every:whole(every)});
   return <Sheet title={`${it?'Edit':'Add'} ${tpl?'template item':'item'}`} onClose={onClose}>
     <input placeholder="Item (e.g. Rice)" value={name} onChange={e=>setName(e.target.value)}/>
     <Seg value={tag} onChange={setTag} options={[['essentials','Essentials'],['food','Food (snacks, ready meals)']]}/>
     <label className="mu">Item type<select aria-label="Item type" value={sb} onChange={e=>setSb(e.target.value)}>{ITEM_SUBS.map(x=><option key={x}>{x}</option>)}</select></label>
     <div className="row"><input inputMode="decimal" placeholder="Qty" aria-label="Quantity" value={qty} onChange={e=>setQty(e.target.value.replace(/[^\d.]/g,''))}/><input placeholder="Unit (kg, pack)" aria-label="Unit" value={unit} onChange={e=>setUnit(e.target.value)}/></div>
-    <input inputMode="numeric" placeholder="Planned price each (Rs.)" value={pl} onChange={e=>setPl(digits(e.target.value))}/>
+    <input inputMode="decimal" placeholder="Planned price each (Rs.)" value={pl} onChange={e=>setPl(cleanAmount(e.target.value))}/>
     <input placeholder="Store (optional)" value={store} onChange={e=>setStore(e.target.value)}/>
     <input placeholder="Note (optional)" value={note} onChange={e=>setNote(e.target.value)}/>
     {tpl&&<label className="mu">Buy again every … days (optional)<input inputMode="numeric" value={every} onChange={e=>setEvery(digits(e.target.value))}/></label>}

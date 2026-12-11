@@ -1,10 +1,10 @@
 // F-207: share a list as text, and suggest items whose usual purchase interval has passed. Pure logic.
 import {diffDays} from '../lib/dates';
-import {fmt} from '../lib/money';
+import {fmt,round2} from '../lib/money';
 export function shareText(name,items){
   const open=items.filter(i=>!i.removed&&!i.done);
   return [`${name} (${open.length} to buy)`,...open.map(i=>`- ${i.name}${i.qty&&(i.qty!==1||i.unit)?` ${i.qty}${i.unit?` ${i.unit}`:''}`:''}${i.note?` (${i.note})`:''}`),
-    ...(open.some(i=>i.planned>0)?[`About ${fmt(open.reduce((t,i)=>t+Math.round((i.planned||0)*(i.qty||1)),0))}`]:[])].join('\n');
+    ...(open.some(i=>i.planned>0)?[`About ${fmt(round2(open.reduce((t,i)=>t+round2((i.planned||0)*(i.qty||1)),0)))}`]:[])].join('\n');
 }
 // Due when `every` days have passed since the last recorded purchase and it is not already waiting on a list.
 export function dueItems(template=[],today,listItems=[]){

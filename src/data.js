@@ -2,7 +2,7 @@ import {doc,collection,writeBatch,increment,serverTimestamp,getDoc,arrayUnion,se
 import {db} from './firebase';
 import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
-import {fmt} from './lib/money';
+import {fmt,round2} from './lib/money';
 import {totalPlanned,validThresholds,transferDeltas,parseRef} from './lib/calc';import {parseReminderDays,validBillLead,MAX_BILL_LEAD} from './lib/reminders';import {parseTags} from './lib/tags';import {reportFailure} from './lib/sync';
 import {restoreState} from './lib/restore';import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
 import {ser,revive,SCHEMA} from './lib/backup';import {migrateLive} from './lib/migrate';import {addPricePoint} from './phase5/insights';
@@ -223,7 +223,7 @@ export async function loadLedger(hid,pid){
 }
 export function applyRebuild(hid,user,pid,rebuilt,diffs){
   const b=writeBatch(db);
-  for(const x of diffs){const r=rebuilt[x.id]||{used:0,count:0,subs:{}};b.set(sumRef(hid,pid,x.id),{used:r.used,count:r.count,subs:r.subs});}
+  for(const x of diffs){const r=rebuilt[x.id]||{used:0,count:0,subs:{}};b.set(sumRef(hid,pid,x.id),{used:round2(r.used),count:r.count,subs:Object.fromEntries(Object.entries(r.subs).map(([k,v])=>[k,round2(v)]))});}
   b.set(hist(hid),{entity:'summary',entityId:pid,action:'rebuild',detail:`Rebuilt ${diffs.length} summary document${diffs.length===1?'':'s'} for ${pid} from the ledger`,by:user.uid,at:serverTimestamp()});
   return b.commit();
 }
@@ -280,7 +280,7 @@ export function tickItem(hid,user,startDay,lid,item,exp,{price,method,store,date
   const link={...(accountId?{accountId}:{}),...(receiptId?{receiptId}:{})};
   const x={amount:price,categoryId:tag.categoryId,subId:tag.subId,date,periodId:p.id,note:item.name,merchant:store||item.store||'',method};
   // `price` is the total paid; lastPrice and the price log are per unit, like the planned price (which is multiplied by qty).
-  const each=Math.round(price/(item.qty||1));
+  const each=round2(price/(item.qty||1));
   let rev=0;
   if(exp){rev=(exp.rev||0)+1;b.update(dref(hid,'expenses',eid),{...x,accountId,receiptId,deleted:false,deletedAt:null,deletedBy:null,rev});}
   else b.set(dref(hid,'expenses',eid),{...x,...link,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp(),shopItem:item.id,listId:lid});

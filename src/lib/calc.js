@@ -1,3 +1,4 @@
+import {round2} from './money';
 export const totalPlanned=c=>c.reduce((s,x)=>s+x.planned,0);
 export const unallocated=(income,c)=>income-totalPlanned(c);
 // F-41: green <75, amber 75-99, red >=100. Label always present (not colour only).
@@ -64,8 +65,8 @@ export function diffSummaries(summaries,rebuilt){
   const out=[];
   for(const id of new Set([...Object.keys(summaries),...Object.keys(rebuilt)])){
     const s=summaries[id]||{},r=rebuilt[id]||{used:0,count:0,subs:{}},ss=s.subs||{};
-    const subs=[...new Set([...Object.keys(ss),...Object.keys(r.subs)])].filter(k=>(ss[k]||0)!==(r.subs[k]||0));
-    if((s.used||0)!==r.used||(s.count||0)!==r.count||subs.length)out.push({id,stored:{used:s.used||0,count:s.count||0},ledger:{used:r.used,count:r.count},subs});
+    const subs=[...new Set([...Object.keys(ss),...Object.keys(r.subs)])].filter(k=>round2(ss[k]||0)!==round2(r.subs[k]||0)); // F-101: cents add up with tiny float error, so compare to 2 decimals
+    if(round2(s.used||0)!==round2(r.used)||(s.count||0)!==r.count||subs.length)out.push({id,stored:{used:s.used||0,count:s.count||0},ledger:{used:r.used,count:r.count},subs});
   }
   return out;
 }
