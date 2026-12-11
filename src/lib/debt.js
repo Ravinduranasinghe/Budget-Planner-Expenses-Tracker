@@ -46,3 +46,8 @@ export function overview(debts,pawns){
 export function priority(pawns){
   return pawns.filter(p=>p.status!=='redeemed').map(p=>({id:p.id,item:p.item,rate:annualRate(p),date:p.renewalDate})).sort((a,b)=>b.rate-a.rate||a.date.localeCompare(b.date));
 }
+
+// F-110: every open debt is a sub-category of Debt repayment. Lines are derived from the debts (never stored on the
+// category), so a closed or edited debt can never leave a stale copy behind. Leases count in the Bike line, not here.
+export const debtSubLines=(debts=[])=>debts.filter(d=>d.type!=='lease'&&d.status!=='closed')
+  .map(d=>({id:d.id,name:d.name,planned:d.monthly||0,debt:true,note:d.creditor||''}));

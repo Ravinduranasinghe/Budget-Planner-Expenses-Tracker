@@ -4,6 +4,7 @@ import {collection,doc,onSnapshot,query,orderBy,limit,where} from 'firebase/fire
 import {auth,db,provider} from './firebase';
 import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,skipSetup} from './data';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
+import {debtSubLines} from './lib/debt';
 import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
@@ -176,7 +177,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   if(view==='shop')return <main>{head}<Shop hid={hh.id} user={user} startDay={startDay} today={today} period={p} list={list} lists={lists} onList={setListId} past={past} items={itemsByList[list?.id]||[]} template={tpl} allItems={Object.values(itemsByList).flat()} expMap={expMap} sums={sums} cats={allCats} methods={methods}/></main>;
   if(view==='pawn')return <main>{head}<Pawn hid={hh.id} user={user} startDay={startDay} today={today} pawns={pawns} methods={methods} accounts={accounts.filter(a=>!a.archived)}/></main>;
   if(view==='backup')return <main>{head}<Backup hid={hh.id} user={user} H={H} households={households} onSwitched={onSwitched}/></main>;
-  if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={income} pid={p.id}/></main>;
+  if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={income} pid={p.id} debts={debts}/></main>;
   if(view==='inbox')return <main>{head}<Inbox notes={notes} prefs={me.prefs} onPrefs={pr=>savePrefs(hh.id,user.uid,pr)} onSeen={()=>markSeen(hh.id,user.uid)}/></main>;
   if(view==='settings')return <main>{head}<Settings hid={hh.id} user={user} H={H} devices={devices} dev={dev} methods={methods} p={p} catName={name} onSignOut={onSignOut}/></main>;
   if(view==='history')return <main>{head}
@@ -210,12 +211,13 @@ function Home({user,hh,onSignOut,onSwitched}){
       {un<0&&<p style={{color:'var(--over)'}}>⚠ Allocated exceeds income by {money(-un)}</p>}
       <div className="row"><span>Safe daily spend</span><b>{money(sum.safeDaily)}</b></div>{sum.overBy>0&&<p style={{color:'var(--over)'}}>Over by {money(sum.overBy)}</p>}
       <button className="ghost sm" onClick={()=>setModal({t:'move'})}>Move money between categories</button></div>
-    {cats.map(c=>{const used=sums[c.id]||0,s=status(used,c.planned),it=itemised(c);return <div key={c.id} className={`card ${s.key}`}>
+    {cats.map(c=>{const used=sums[c.id]||0,s=status(used,c.planned),it=itemised(c,c.id==='debt'?debtSubLines(debts):[]);return <div key={c.id} className={`card ${s.key}`}>
       <div className="row"><h2>{c.name}</h2><span className="tag">{s.label}</span></div>
       {c.note&&<p className="mu">{c.note}</p>}
       <div className="bar"><i style={{width:Math.min(100,s.pct)+'%'}}/></div>
       <div className="row mu"><span>Used {money(used)} · {s.pct}%</span><span>Left {money(c.planned-used)} of {money(c.planned)}</span></div>
       {(it.sum>0||c.type==='fixed')&&<p className="mu">Itemised {money(it.sum)} · Not yet itemised {money(it.remainder)}{it.over>0&&<b style={{color:'var(--over)'}}> · sub-categories exceed {c.name} by {money(it.over)}</b>}</p>}
+      {c.id==='debt'&&debtSubLines(debts).map(d=>{const su=subs[c.id]?.[d.id]||0;return <div key={d.id} className="row mu" style={{paddingLeft:10}}><span>{d.name}</span><span>{money(su)}{d.planned>0?` / ${money(d.planned)}`:''}</span></div>;})}
       {c.subs?.filter(sb=>!sb.archived).map(sb=>{const su=subs[c.id]?.[sb.id]||0;return <div key={sb.id} className="row mu" style={{paddingLeft:10}}><span>{sb.name}{sb.dueDay?` (due ${sb.dueDay})`:''}</span><span>{money(su)}{sb.planned>0?` / ${money(sb.planned)}`:''}</span></div>;})}
       <button className="ghost sm" onClick={()=>{const v=prompt('New planned amount (Rs.)',c.planned);if(v===null)return;const n=Math.round(+v);if(!(n>=0))return;const r=prompt('Reason for change');if(!r)return;setPlanned(hh.id,user,c,n,r,p.id);}}>Adjust</button>
     </div>;})}
