@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {addExpense,editExpense,savePreset} from '../data';
+import {addExpense,editExpense,savePreset} from '../data';import {findSamePreset,NAME_MAX} from '../lib/presets';
 import {fmt} from '../lib/money';import {findDuplicate} from '../lib/calc';
 import {conflictMsg} from './ui';
 import {unusualExpense,categoryHistory} from '../phase5/insights';
@@ -55,7 +55,7 @@ export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh
       return sug.length>0&&cur.length<MAX_TAGS&&<div className="chips" aria-label="Tags in use">{sug.map(t=><button key={t.tag} type="button" onClick={()=>setTagText(tagsText([...cur,t.tag]))}>#{t.tag}</button>)}</div>;})()}
     <select aria-label="Payment method" value={method} onChange={e=>setMethod(e.target.value)}>{[...methods,...(edit&&!methods.includes(edit.method)?[edit.method]:[])].map(m=><option key={m}>{m}</option>)}</select>
     {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Account (optional)</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}
-    {!edit&&<button className="ghost" disabled={!ok} onClick={()=>{const n=prompt('Preset name (e.g. Bus fare)');if(n)savePreset(hh.id,{name:n,amount:Math.round(+amt),categoryId:cat,subId:sub||null,method}).catch(er=>alert(er.message));}}>Save as preset</button>}
+    {!edit&&<button className="ghost" disabled={!ok} onClick={()=>{const n=prompt('Preset name (e.g. Bus fare)');if(!n)return;const p={name:n.trim().slice(0,NAME_MAX),amount:Math.round(+amt),categoryId:cat,subId:sub||null,method},dup=findSamePreset(presets,p);if(dup)return alert(`"${dup.name}" is already a preset with the same amount, category and method.`);savePreset(hh.id,p).catch(er=>alert(er.message));}}>Save as preset</button>}
     {odd&&<div className="warnbox" role="status">Unusual amount: {odd.text} You can still save it.</div>}
     <button className="savebar" disabled={!ok} onClick={save}>{edit?'Save changes':'Save'}</button></div></div>;
 }

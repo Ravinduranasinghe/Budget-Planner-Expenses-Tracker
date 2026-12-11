@@ -52,6 +52,13 @@ import {backupToDrive,driveToken,uploadDocument} from '../src/lib/drive.js';
 import {makeBackup,csvFiles} from '../src/lib/backup.js';
 import {makeZip} from '../src/lib/zip.js';
 import {readText} from '../src/lib/ocr.js';
+import {canMakePreset,presetFromExpense,suggestPresetName,findSamePreset} from '../src/lib/presets.js';
+import {reminderDaysOf,billLeadOf,parseReminderDays} from '../src/lib/reminders.js';
+import {occurrences} from '../src/lib/bills.js';
+import {buildIcs} from '../src/lib/pawn.js';
+import {coveredBy} from '../src/lib/coverage.js';
+import {medicalSpending} from '../src/phase4/reports.js';
+import {monthlyReport,reportCsv,reportPdf} from '../src/phase4/export.js';
 import Plan from '../src/screens/Plan.jsx';
 import Income from '../src/screens/Income.jsx';
 import Add from '../src/screens/Add.jsx';
@@ -219,7 +226,41 @@ describe('F-20 move money between categories with a reason, always logged',()=>{
   });
   it('a rebuild from the ledger keeps the move',()=>{expect(rebuild([],[{from:'misc',to:'food',amount:1000}]).food.used).toBe(-1000);});
   it('the Move button stays disabled without a reason',()=>{expect(src('src/App.jsx')).toContain('+amt>0&&why.trim()');});
-  it.todo('move money between sub-categories (only whole categories can be chosen today)');
+  it('moves room between two sub-categories of one category: the split shifts, the category total does not',async()=>{
+    await D.transferBudget('h',user,period.id,'food/veg','food/meat',500,'Meat is dearer','Food › Vegetables');
+    const f=st(`periods/${period.id}/summaries/food`);
+    expect(f.subs).toEqual({veg:500,meat:-500});expect(f.used??0).toBe(0);
+    expect(rows('transfers')[0]).toMatchObject({from:'food',to:'food',fromSub:'veg',toSub:'meat',amount:500});
+    expect(hist()[0]).toMatchObject({entity:'transfer',reason:'Meat is dearer',old:{fromSub:'veg',toSub:'meat'}});
+  });
+  it('moves between sub-categories of different categories: both totals and both splits move',async()=>{
+    await D.transferBudget('h',user,period.id,'misc/gift','food/veg',300,'Party');
+    expect(st(`periods/${period.id}/summaries/misc`)).toMatchObject({used:300,subs:{gift:300}});
+    expect(st(`periods/${period.id}/summaries/food`)).toMatchObject({used:-300,subs:{veg:-300}});
+  });
+  it('a sub-category can be the source or target of a whole-category move',async()=>{
+    await D.transferBudget('h',user,period.id,'misc','food/veg',200,'Top up');
+    expect(st(`periods/${period.id}/summaries/misc`)).toMatchObject({used:200});
+    expect(st(`periods/${period.id}/summaries/food`)).toMatchObject({used:-200,subs:{veg:-200}});
+  });
+  it('refuses a move to itself, or from a category into its own sub-category',async()=>{
+    await expect(D.transferBudget('h',user,period.id,'food/veg','food/veg',100,'x')).rejects.toThrow();
+    await expect(D.transferBudget('h',user,period.id,'food','food/veg',100,'x')).rejects.toThrow();
+    expect(rows('transfers')).toHaveLength(0);
+  });
+  it('a rebuild from the ledger agrees with the live summaries after every kind of move',async()=>{
+    await D.transferBudget('h',user,period.id,'food/veg','food/meat',500,'a');await D.transferBudget('h',user,period.id,'misc/gift','food/veg',300,'b');await D.transferBudget('h',user,period.id,'misc','food',100,'c');
+    const sums=Object.fromEntries(under(`households/h/periods/${period.id}/summaries/`).map(x=>[x.id,x]));
+    expect(diffSummaries(sums,rebuild([],rows('transfers')))).toEqual([]);
+  });
+  it('the Move sheet lists sub-categories and the history shows their names',()=>{
+    expect(src('src/App.jsx')).toContain('`${c.id}/${x.id}`');
+    expect(src('src/screens/History.jsx')).toContain('l.old.fromLabel||name(l.old.from)');
+  });
+  it('a move inside one category is not counted as cover for an overspent category',()=>{
+    expect(coveredBy('food',[{from:'food',to:'food',fromSub:'veg',toSub:'meat',amount:500}])).toEqual([]);
+    expect(coveredBy('food',[{from:'misc',to:'food',amount:200}])[0]).toMatchObject({fromId:'misc',amount:200});
+  });
 });
 
 describe('F-22 notes per category',()=>{
@@ -244,7 +285,21 @@ describe('F-72 medical and emergency spending has no plan line',()=>{
     expect(rebuild([st('expenses/draw-d1')])).toEqual({});
     expect(SEED.some(c=>/medical|emergency/i.test(c.name))).toBe(false);
   });
-  it.todo('monthly and yearly reports list this spending with its Medical or Emergency tag and funding source');
+  it('monthly and yearly reports list this spending with its Medical or Emergency tag and funding source',async()=>{
+    await draw();await draw({id:'d2',amount:2000,tag:'Emergency',date:'2026-11-20',reason:'Car towing'});await draw({id:'d3',amount:900,tag:'',reason:'Bike part'});
+    const all=rows('expenses').filter(e=>e.categoryId===FUNDED);
+    const m=medicalSpending({expenses:all,periodId:st('expenses/draw-d1').periodId});
+    expect(m.rows).toHaveLength(1);expect(m.rows[0]).toMatchObject({tag:'Medical',amount:5000,source:'Savings · Emergency & medical reserve'});
+    const y=medicalSpending({expenses:all,year:'2026'});
+    expect(y.total).toBe(7000);expect(y.byTag).toEqual({Medical:5000,Emergency:2000}); // the untagged draw is not medical
+    const csv=reportCsv(monthlyReport({medical:m,period:{id:'p',label:'p'}}));
+    expect(csv).toContain('Medical and emergency spending');expect(csv).toContain('Savings · Emergency & medical reserve');expect(csv).toContain('5000');
+    expect(reportPdf(monthlyReport({medical:m,period:{id:'p'}}))).toContain('Medical and emergency spending');
+  });
+  it('a refunded or deleted draw is not counted, and the loader asks for draws with equality filters only',()=>{
+    expect(medicalSpending({expenses:[{id:'a',categoryId:FUNDED,tag:'Medical',amount:1000,refunded:1000,periodId:'p'},{id:'b',categoryId:FUNDED,tag:'Medical',amount:500,deleted:true,periodId:'p'}]}).total).toBe(0);
+    expect(src('src/data4.js')).toContain("where('categoryId','==','funded')");
+  });
 });
 
 describe('F-74 bike buy-or-lease check',()=>{
@@ -530,8 +585,8 @@ describe('F-189 quota-safe summaries',()=>{
     expect(app).toContain("onSnapshot(collection(db,...base,'periods',p.id,'summaries')");
     expect(app).toContain("where('periodId','==',p.id),orderBy('date','desc'),limit(100)");
   });
-  // Opening Add reads every expense of six periods (data9.loadExpenseHistory), which grows with the ledger.
-  it.todo('measured daily use by two phones with 2,000 expenses stays under 50,000 reads and 20,000 writes');
+  // Fixed: Add reads past periods once and caches them on the phone; see tests/f189-quota.test.js (counted history reads + modelled listeners).
+  it('opening Add reads cached past periods, not the whole ledger',()=>{expect(src('src/data9.js')).toContain('loadHistory');expect(src('src/App.jsx')).not.toMatch(/\[-5,-4,-3,-2,-1,0\]/);});
 });
 
 // ---------- smaller items ----------
@@ -561,7 +616,38 @@ describe('F-197 reminders, with critical ones inside the app every time it opens
     expect(notes.map(n=>n.id)).toEqual(['pawn-p1','bill-k']);
   });
   it('the Budget screen banners them from the stored records',()=>{expect(src('src/App.jsx')).toMatch(/soon\.map[\s\S]*billDue\.length>0/);});
-  it.todo('let the user choose the reminder intervals (they are fixed today)');
+  it('the user chooses the reminder intervals; the defaults stay 30, 14, 7 and 1',()=>{
+    expect(reminderDaysOf({})).toEqual([30,14,7,1]);expect(billLeadOf({})).toBe(3);
+    expect(parseReminderDays('10, 3 ; 20 3')).toEqual({ok:true,days:[20,10,3]});
+    for(const bad of ['','0','91','2.5','abc','1,2,3,4,5,6,7'])expect(parseReminderDays(bad).ok).toBe(false);
+    expect(reminderDaysOf({reminderDays:[7,45]})).toEqual([45,7]);expect(reminderDaysOf({reminderDays:'junk'})).toEqual([30,14,7,1]);
+  });
+  it('pawn steps follow the chosen days (banner from the largest, tier = smallest step reached)',()=>{
+    const p={...pawn,renewalDate:'2026-12-25'};
+    expect(pawnStatus(p,'2026-12-11').state).toBe('soon');            // 14 days, default 30
+    expect(pawnStatus(p,'2026-12-11',[10,3]).state).toBe('ok');        // outside a 10-day window
+    expect(pawnStatus(p,'2026-12-18',[10,3])).toMatchObject({state:'soon',tier:10});
+    expect(pawnStatus(p,'2026-12-23',[10,3])).toMatchObject({tier:3});
+    expect(dueSoon([p],'2026-12-11',[10,3])).toEqual([]);expect(dueSoon([p],'2026-12-20',[10,3])).toHaveLength(1);
+  });
+  it('calendar-file alarms use the chosen days',()=>{
+    const ev=[{uid:'a',date:'2026-12-25',title:'T',desc:'d'}];
+    const out=buildIcs(ev,new Date('2026-12-11T00:00:00Z'),[10,2]);
+    expect(out).toContain('TRIGGER:-P10D');expect(out).toContain('TRIGGER:-P2D');expect(out).not.toContain('TRIGGER:-P30D');
+    expect(buildIcs(ev,new Date('2026-12-11T00:00:00Z')).match(/TRIGGER/g)).toHaveLength(4);
+  });
+  it('a bill shows as due from the chosen lead time',()=>{
+    const b=[{id:'w',name:'Water',amount:1000,dueDay:20,start:'2026-12'}];
+    const st=lead=>occurrences(b,{},'2026-12-11','2026-12',lead)[0].state;
+    expect(st(3)).toBe('upcoming');expect(st(9)).toBe('due');expect(st(0)).toBe('upcoming');
+  });
+  it('saving logs the change; a bad list or lead is refused before anything is written',async()=>{
+    seed('households/h',{name:'H'});
+    await D.saveReminders('h',user,{days:'14, 7, 2',billLead:5});
+    expect(S.store['households/h']).toMatchObject({reminderDays:[14,7,2],billLeadDays:5});expect(hist().find(h=>h.entityId==='reminders').detail).toContain('14, 7, 2');
+    await expect(D.saveReminders('h',user,{days:'0',billLead:3})).rejects.toThrow();await expect(D.saveReminders('h',user,{days:'7',billLead:20})).rejects.toThrow();
+  });
+  it('critical pawn and bill reminders still show with every preference off',()=>{expect(src('src/App.jsx')).toContain('dueSoon(pawns,today,rSteps)');});
 });
 
 describe('F-200 expense presets',()=>{
@@ -572,7 +658,24 @@ describe('F-200 expense presets',()=>{
     expect(out).toContain('★ Bus fare Rs. 150');expect(out).toContain('Save as preset');
   });
   it('tapping fills amount, category, method and note',()=>{expect(src('src/screens/Add.jsx')).toContain('setAmt(String(x.amount));setCat(x.categoryId);');});
-  it.todo('create a preset from an expense already in history');
+  it('creates a preset from an expense already in history, with the note as its name',()=>{
+    const e={id:'x1',amount:150,categoryId:'transport',subId:null,method:'Cash',note:'Bus fare',date:'2026-12-01'};
+    expect(canMakePreset(e)).toBe(true);expect(suggestPresetName(e,'Transport')).toBe('Bus fare');
+    expect(presetFromExpense(e,'Bus fare')).toEqual({ok:true,preset:{name:'Bus fare',amount:150,categoryId:'transport',subId:null,method:'Cash'}});
+    expect(presetFromExpense(e,'  ').ok).toBe(false);
+    expect(suggestPresetName({amount:1,merchant:'Keells'},'Food')).toBe('Keells');expect(suggestPresetName({amount:1},'Food')).toBe('Food');
+  });
+  it('does not offer presets for draws, contributions, opening entries, bill payments or deleted entries',()=>{
+    const base={amount:500,categoryId:'food',method:'Cash'};
+    for(const x of [{fundId:'savings'},{categoryId:'funded'},{contribution:true},{opening:true},{billKey:'b'},{reserve:true},{debtPayment:true},{deleted:true}])expect(canMakePreset({...base,...x})).toBe(false);
+  });
+  it('the saved preset appears as a chip and refuses a second identical favourite',async()=>{
+    const e={amount:150,categoryId:'transport',method:'Cash',note:'Bus fare'},{preset}=presetFromExpense(e,'Bus fare');
+    await D.savePreset('h',preset);expect(rows('presets')[0]).toMatchObject(preset);
+    expect(findSamePreset(rows('presets'),preset)).not.toBeNull();expect(findSamePreset(rows('presets'),{...preset,amount:160})).toBeNull();
+    expect(html(<Add cats={SEED} presets={rows('presets')} methods={METHODS} expenses={[]} hh={{id:'h'}} user={user} today="2026-12-11" startDay={1}/>)).toContain('★ Bus fare Rs. 150');
+  });
+  it('the expense list has a ★ Preset button',()=>{expect(src('src/App.jsx')).toContain('★ Preset');});
 });
 
 describe('F-205 document vault',()=>{

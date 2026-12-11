@@ -35,12 +35,28 @@ export function itemised(cat,extra=[]){
   return {sum,count:subs.length,remainder:Math.max(0,cat.planned-sum),over:Math.max(0,sum-cat.planned)};
 }
 
+// F-20: a budget move names a whole category ('food') or one of its sub-categories ('food/veg'); ids never contain '/'.
+export const refOf=(cat,sub)=>sub?`${cat}/${sub}`:cat;
+export const parseRef=r=>{const [cat,sub]=String(r||'').split('/');return {cat:cat||'',sub:sub||null};};
+// What a move does to the summaries: Used(from)+=amount, Used(to)-=amount (6.1), per category and per sub-category.
+// Two sub-categories of the SAME category only shift the itemised split: the category's own used stays put.
+export function transferDeltas(from,to,amount){
+  const f=parseRef(from),t=parseRef(to),out={},row=c=>out[c]||(out[c]={used:0,subs:{}});
+  if(!f.cat||!t.cat||!(amount>0)||(f.cat===t.cat&&f.sub===t.sub))return out;
+  if(f.cat===t.cat&&(!f.sub||!t.sub))return out; // a category cannot be moved into its own sub-category
+  if(f.cat!==t.cat){row(f.cat).used+=amount;row(t.cat).used-=amount;}
+  if(f.sub)row(f.cat).subs[f.sub]=(row(f.cat).subs[f.sub]||0)+amount;
+  if(t.sub)row(t.cat).subs[t.sub]=(row(t.cat).subs[t.sub]||0)-amount;
+  return out;
+}
 // I.24: rebuild per-category summaries from the ledger and compare with the stored summary documents.
 export function rebuild(expenses,transfers=[],refunds=[]){
   const out={},row=c=>out[c]||(out[c]={used:0,count:0,subs:{}}),live={};
   // Expenses paid from a fund (fundId) never touch a category summary (F-72); refunds reduce the original category (F-172).
   for(const x of expenses){if(x.deleted||x.fundId)continue;if(x.id)live[x.id]=x;const r=row(x.categoryId);r.used+=x.amount;r.count+=1;if(x.subId)r.subs[x.subId]=(r.subs[x.subId]||0)+x.amount;}
-  for(const t of transfers){row(t.from).used+=t.amount;row(t.to).used-=t.amount;}
+  for(const t of transfers)for(const [c,v] of Object.entries(transferDeltas(refOf(t.from,t.fromSub),refOf(t.to,t.toSub),t.amount))){
+    const r=row(c);r.used+=v.used;for(const [sb,a] of Object.entries(v.subs))r.subs[sb]=(r.subs[sb]||0)+a;
+  }
   for(const f of refunds){const e=live[f.expenseId];if(!e)continue;const r=row(e.categoryId);r.used-=f.amount;if(e.subId)r.subs[e.subId]=(r.subs[e.subId]||0)-f.amount;}
   return out;
 }

@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {setStartDay,hasExpenses,revokeDevice,saveMethods,loadLedger,applyRebuild,saveThresholds} from '../data';
+import {setStartDay,hasExpenses,revokeDevice,saveMethods,loadLedger,applyRebuild,saveThresholds,saveReminders} from '../data';import {parseReminderDays,validBillLead,reminderDaysOf,billLeadOf,DEFAULT_REMINDER_DAYS,DEFAULT_BILL_LEAD,MAX_BILL_LEAD,MAX_STEPS,MAX_DAY} from '../lib/reminders';
 import {rebuild,diffSummaries,thresholdsOf,validThresholds,DEFAULT_THRESHOLDS} from '../lib/calc';
 import {fmt} from '../lib/money';
 import {getTheme,setTheme} from '../lib/theme';
@@ -9,7 +9,7 @@ import {Seg,fire,digits} from './ui';
 const ago=t=>{const m=t?.toDate?Math.round((Date.now()-t.toDate())/60000):null;return m==null?'just now':m<2?'just now':m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} d ago`;};
 
 export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSignOut}){
-  const [thr,setThr]=useState(()=>thresholdsOf(H)),[thrMsg,setThrMsg]=useState(''),[newM,setNewM]=useState(''),[chk,setChk]=useState(null),[theme,setT]=useState(getTheme),[locked,setLocked]=useState(hasPin()),[locks,setLocks]=useState(null),[free,setFree]=useState(null),[priv,setPriv]=useState(getPrivacy);
+  const [remText,setRemText]=useState(()=>reminderDaysOf(H).join(', ')),[bill,setBill]=useState(()=>billLeadOf(H)),[remMsg,setRemMsg]=useState(''),[thr,setThr]=useState(()=>thresholdsOf(H)),[thrMsg,setThrMsg]=useState(''),[newM,setNewM]=useState(''),[chk,setChk]=useState(null),[theme,setT]=useState(getTheme),[locked,setLocked]=useState(hasPin()),[locks,setLocks]=useState(null),[free,setFree]=useState(null),[priv,setPriv]=useState(getPrivacy);
   useEffect(()=>{hasExpenses(hid).then(x=>setFree(!x)).catch(()=>setFree(false));},[hid]);
   const live=devices.filter(d=>!d.revoked).sort((a,b)=>(b.lastActive?.toMillis?.()||0)-(a.lastActive?.toMillis?.()||0));
   return <>
@@ -29,6 +29,17 @@ export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSig
         <button disabled={!!validThresholds(thr)} onClick={()=>fire(saveThresholds(hid,user,thr).then(()=>setThrMsg('Saved.')).catch(e=>setThrMsg(e.message)))}>Save</button>
         <button className="ghost" onClick={()=>{setThr({...DEFAULT_THRESHOLDS});setThrMsg('');}}>Use defaults</button></div>
       {validThresholds(thr)&&<p className="mu">{validThresholds(thr)}</p>}</div>
+    <div className="card"><h2>Reminder intervals</h2>
+      <p className="mu">Pawn renewals, document expiry and the calendar-file alarms remind you this many days before. Enter up to {MAX_STEPS} numbers from 1 to {MAX_DAY}. Pawn and bill reminders always show inside the app every time you open it.</p>
+      <label className="row" style={{marginTop:8}}><span>Days before</span>
+        <input aria-label="Reminder days" inputMode="numeric" style={{width:150}} value={remText} onChange={e=>{setRemText(e.target.value.replace(/[^\d,\s]/g,''));setRemMsg('');}}/></label>
+      <label className="row" style={{marginTop:8}}><span>Bills show as due (days before)</span>
+        <input aria-label="Bill reminder days" inputMode="numeric" style={{width:90}} value={bill} onChange={e=>{const d=e.target.value.replace(/\D/g,'');setBill(d===''?'':+d);setRemMsg('');}}/></label>
+      {remMsg&&<p className="mu" role="status">{remMsg}</p>}
+      {(()=>{const r=parseReminderDays(remText);return !r.ok?<p className="mu">{r.error}</p>:!validBillLead(bill)?<p className="mu">Bills: enter 0 to {MAX_BILL_LEAD} days.</p>:null;})()}
+      <div className="row" style={{marginTop:8,gap:8}}>
+        <button disabled={!parseReminderDays(remText).ok||!validBillLead(bill)} onClick={()=>fire(saveReminders(hid,user,{days:remText,billLead:bill}).then(()=>{setRemText(parseReminderDays(remText).days.join(', '));setRemMsg('Saved. Download the calendar file again to update phone alarms.');}).catch(e=>setRemMsg(e.message)))}>Save</button>
+        <button className="ghost" onClick={()=>{setRemText(DEFAULT_REMINDER_DAYS.join(', '));setBill(DEFAULT_BILL_LEAD);setRemMsg('');}}>Use defaults</button></div></div>
     <div className="card"><h2>Payment methods</h2><p className="mu">Used on every expense and in filters. Removing one keeps it on old entries.</p>
       {methods.map(m=><div key={m} className="row" style={{marginTop:8}}><span>{m}</span>
         <button className="ghost sm" disabled={methods.length<2} onClick={()=>confirm(`Remove "${m}" from the list?`)&&fire(saveMethods(hid,user,methods.filter(x=>x!==m),`Removed payment method "${m}"`))}>Remove</button></div>)}

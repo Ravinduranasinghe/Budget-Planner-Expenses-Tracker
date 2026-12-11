@@ -23,7 +23,7 @@ export default function History({log,users,name,fmt,onMore,more=false,end=false}
       {l.detail?<div>{l.detail}</div>:<>
         {l.field==='planned'&&<div>{name(l.entityId)}: {fmt(l.old)} → {fmt(l.new)}</div>}
         {l.action==='edit'&&l.old?.amount!=null&&<div className="mu">{fmt(l.old.amount)} {name(l.old.categoryId)} → {fmt(l.new.amount)} {name(l.new.categoryId)}</div>}
-        {l.action==='transfer'&&<div>{fmt(l.new.amount)}: {name(l.old.from)} → {name(l.old.to)}</div>}
+        {l.action==='transfer'&&<div>{fmt(l.new.amount)}: {l.old.fromLabel||name(l.old.from)} → {l.old.toLabel||name(l.old.to)}</div>}
         {l.action==='delete'&&<div className="mu">Was {fmt(l.old.amount)} · {name(l.old.categoryId)} · {l.old.date}</div>}</>}
     </div>)}{shown.length===0&&<p className="mu">{on?'No changes match these filters.':'No changes yet.'}</p>}</>;
 }

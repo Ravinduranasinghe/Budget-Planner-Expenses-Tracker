@@ -10,7 +10,7 @@ const TYPE={fixed:'Fixed',spending:'Spending',fund:'Fund'};
 const byDate=(a,b)=>String(a.date).localeCompare(String(b.date))||String(a.label).localeCompare(String(b.label));
 
 // One plain object both exporters read, so the CSV and the PDF can never disagree.
-export function monthlyReport({period=null,cats=[],used={},receipts=[],bills=[],pendingContrib=0,generated='',title='Monthly report'}={}){
+export function monthlyReport({period=null,cats=[],used={},receipts=[],bills=[],pendingContrib=0,generated='',title='Monthly report',medical=null}={}){
   const rows=(cats||[]).filter(c=>c&&!c.archived).map(c=>({
     id:c.id,name:String(c.name||c.id),type:c.type||'spending',
     planned:num(c.planned),spent:num(used[c.id]),left:num(c.planned)-num(used[c.id]),
@@ -37,6 +37,7 @@ export function monthlyReport({period=null,cats=[],used={},receipts=[],bills=[],
     categories:rows.filter(r=>r.planned!==0||r.spent!==0),
     bills:billRows,
     income,
+    medical:medical||{rows:[],byTag:{},total:0},
   };
 }
 
@@ -70,6 +71,12 @@ export function reportCsv(r){
   out.push(line(['Bill','Due','Amount (Rs.)','Paid (Rs.)','Outstanding (Rs.)','State']));
   for(const b of r.bills)out.push(line([b.name,b.due,b.amount,b.paid,b.left,b.state]));
   if(r.bills.length===0)out.push(line(['None due in this period']));
+  out.push('');
+  out.push(line(['Medical and emergency spending (paid from a fund, no plan line)']));
+  out.push(line(['Date','Tag','Funding source','Reason','Amount (Rs.)']));
+  for(const m of r.medical.rows)out.push(line([m.date,m.tag,m.source,m.reason,m.amount]));
+  if(r.medical.rows.length===0)out.push(line(['None this period']));
+  else out.push(line(['Total','','','',r.medical.total]));
   out.push('');
   out.push(line(['Income received']));
   out.push(line(['Date','Source','Amount (Rs.)','Recorded by']));
@@ -112,6 +119,10 @@ function blocksOf(r){
   b.push({type:'section',text:'Bills this period'});
   if(r.bills.length===0)b.push(row('None due in this period',''));
   for(const x of r.bills)b.push(row(`${x.name}  due ${x.due}  ${x.state}`,`${fmt(x.amount)}  paid ${fmt(x.paid)}  left ${fmt(x.left)}`));
+  b.push({type:'section',text:'Medical and emergency spending'});
+  if(r.medical.rows.length===0)b.push(row('None this period',''));
+  for(const m of r.medical.rows)b.push(row(`${m.date}  ${m.tag}  from ${m.source}${m.reason?`  ${m.reason}`:''}`,fmt(m.amount)));
+  if(r.medical.rows.length)b.push(row('Total',fmt(r.medical.total)));
   b.push({type:'section',text:'Income received'});
   if(r.income.length===0)b.push(row('None recorded',''));
   for(const x of r.income)b.push(row(`${x.date}  ${x.label}${x.by?`  (${x.by})`:''}`,fmt(x.amount)));

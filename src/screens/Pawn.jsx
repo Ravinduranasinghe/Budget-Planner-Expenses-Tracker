@@ -10,15 +10,15 @@ import {saveFile} from '../lib/files';
 import {Sheet,Seg,fire,whole,digits,saveError} from './ui';
 
 // F-113 record, F-115 renew (principal unchanged, new date, history), F-117 status, F-199 calendar file.
-export default function Pawn({hid,user,startDay,today,pawns,methods,accounts=[]}){
+export default function Pawn({steps=[30,14,7,1],hid,user,startDay,today,pawns,methods,accounts=[]}){
   const [sheet,setSheet]=useState(null);
   const act=pawns.filter(p=>p.status!=='redeemed'),old=pawns.filter(p=>p.status==='redeemed');
   return <>
-    <p className="mu">Reminders show on the Budget screen every time you open the app, from 30 days before the renewal date. For reminders while the app is closed, export the calendar file and open it on your phone.</p>
-    {act.length>0&&<button className="ghost" onClick={()=>saveFile('family-budget-pawn-reminders.ics',buildIcs(pawnEvents(act)),'text/calendar')}>Download calendar file (.ics)</button>}
-    {act.length>0&&<p className="mu">Alarms are set 30, 14, 7 and 1 days before. After you renew, download the file again and import it; the same event updates instead of duplicating.</p>}
+    <p className="mu">Reminders show on the Budget screen every time you open the app, from {Math.max(...steps)} days before the renewal date. For reminders while the app is closed, export the calendar file and open it on your phone.</p>
+    {act.length>0&&<button className="ghost" onClick={()=>saveFile('family-budget-pawn-reminders.ics',buildIcs(pawnEvents(act),new Date(),steps),'text/calendar')}>Download calendar file (.ics)</button>}
+    {act.length>0&&<p className="mu">Alarms are set {steps.join(', ')} day{steps.length===1&&steps[0]===1?'':'s'} before (change them in Settings). After you renew, download the file again and import it; the same event updates instead of duplicating.</p>}
     {act.length===0&&<div className="card"><p className="mu">No active pawn loans recorded.</p></div>}
-    {act.map(p=><Card key={p.id} p={p} today={today} hid={hid} user={user} setSheet={setSheet}/>)}
+    {act.map(p=><Card key={p.id} p={p} steps={steps} today={today} hid={hid} user={user} setSheet={setSheet}/>)}
     <button onClick={()=>setSheet({t:'edit'})}>+ Add pawn loan</button>
     {old.length>0&&<details className="card"><summary><b>Redeemed ({old.length})</b></summary>{old.map(p=><div key={p.id} className="row mu" style={{marginTop:6}}><span>{p.item} · {p.shop}</span><span>{p.redeemedOn||''}</span></div>)}</details>}
     {sheet?.t==='edit'&&<Edit p={sheet.p} today={today} onClose={()=>setSheet(null)} onSave={v=>{fire(savePawn(hid,user,sheet.p,v));setSheet(null);}}/>}
@@ -31,8 +31,8 @@ export default function Pawn({hid,user,startDay,today,pawns,methods,accounts=[]}
       onSave={async v=>{if(!navigator.onLine)return alert('This needs a connection.');try{await payDebt(hid,user,startDay,{...v,id:sheet.id,kind:'pawn',targetId:sheet.p.id,redeem:true});setSheet(null);}catch(e){saveError(e);}}}/>}
   </>;
 }
-function Card({p,today,hid,user,setSheet}){
-  const s=pawnStatus(p,today),[open,setOpen]=useState(false);
+function Card({p,steps,today,hid,user,setSheet}){
+  const s=pawnStatus(p,today,steps),[open,setOpen]=useState(false);
   const col=s.state==='overdue'?'var(--over)':s.state==='soon'?'var(--warn)':'var(--ok)';
   return <div className="card" style={{borderColor:s.state==='ok'?undefined:col}}>
     <div className="row"><h2>{p.item||'Pawned item'}</h2><span className="tag" style={{color:col}}>{s.state==='overdue'?`Overdue by ${-s.days} day${s.days===-1?'':'s'}`:s.days===0?'Renew today':`${s.days} days left`}</span></div>

@@ -3,10 +3,13 @@ import {doc,updateDoc,collection,getDocs,query,where} from 'firebase/firestore';
 import {db} from './firebase';
 import {cleanInsightSettings} from './phase5/insights';
 import {pastTicks} from './lib/shop';
+import {loadHistory} from './lib/expcache';
 export function saveInsightSettings(hid,x){const o=cleanInsightSettings(x);return Object.keys(o).length?updateDoc(doc(db,'households',hid),o):Promise.resolve();}
 // Reads for the insight features. getDocs may answer from the local cache, so they also work offline.
 const rows=s=>s.docs.map(d=>({id:d.id,...d.data()}));
-export const loadExpenseHistory=(hid,periodIds)=>getDocs(query(collection(db,'households',hid,'expenses'),where('periodId','in',periodIds))).then(rows);
+// F-189: PAST periods only (the live listener has the current one), one period per query, cached on the phone (lib/expcache).
+const phoneStore=()=>{try{return window.localStorage;}catch{return null;}};
+export const loadExpenseHistory=(hid,periodIds,store=phoneStore())=>loadHistory({hid,periodIds,store,fetchPeriod:pid=>getDocs(query(collection(db,'households',hid,'expenses'),where('periodId','==',pid))).then(rows)});
 // Oldest first; a period with no summaries has no records and is dropped.
 export async function loadPeriodSums(hid,periodIds){
   const out=await Promise.all(periodIds.map(async id=>{const s=await getDocs(collection(db,'households',hid,'periods',id,'summaries'));return s.size?{id,sums:Object.fromEntries(s.docs.map(d=>[d.id,d.data().used||0]))}:null;}));

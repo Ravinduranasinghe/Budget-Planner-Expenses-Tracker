@@ -9,7 +9,7 @@ const run=async(p,done)=>{if(!navigator.onLine){alert('This needs a connection.'
 const Bar=({v})=>v===null?null:<div role="progressbar" aria-valuenow={Math.round(v*100)} style={{height:8,borderRadius:4,background:'var(--line,#ddd)',overflow:'hidden',margin:'6px 0'}}><div style={{width:`${v*100}%`,height:'100%',background:'var(--ok)'}}/></div>;
 
 // F-110 to F-114 debts and payments, F-120 overview, F-121 projection and priority suggestion. Pawn renewals stay on the Pawn screen.
-export default function Debts({hid,user,startDay,today,debts,pawns,payments,methods,accounts=[]}){
+export default function Debts({steps=[30,14,7,1],hid,user,startDay,today,debts,pawns,payments,methods,accounts=[]}){
   const [sheet,setSheet]=useState(null),ov=overview(debts,pawns),live=debts.filter(d=>d.status!=='closed'),closed=debts.filter(d=>d.status==='closed');
   const pr=priority(pawns);
   return <>
@@ -20,7 +20,7 @@ export default function Debts({hid,user,startDay,today,debts,pawns,payments,meth
       {ov.nextRenewals.map(r=><div key={r.id} className="row mu"><span>Next renewal: {r.item}</span><span>{r.date}</span></div>)}
       {pr.length>1&&<p className="mu">Suggestion only: put spare money towards {pr[0].item} first, it has the highest interest rate.</p>}</div>
     {pawns.filter(p=>p.status!=='redeemed').map(p=><div key={p.id} className="card"><div className="row"><h2>Pawn: {p.item}</h2><b>{fmt(p.principal||0)}</b></div>
-      <div className="mu">{p.shop} · renewal {p.renewalDate} · {pawnStatus(p,today).state}</div>
+      <div className="mu">{p.shop} · renewal {p.renewalDate} · {pawnStatus(p,today,steps).state}</div>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}}><button className="sm" onClick={()=>setSheet({t:'pay',kind:'pawn',target:p})}>Pay principal or fees</button><button className="ghost sm" onClick={()=>setSheet({t:'sim',kind:'pawn',target:p})}>Pay early?</button></div></div>)}
     {live.map(d=>{const rem=remainingOf(d),pc=pace(d,payments,today);return <div key={d.id} className="card">
       <div className="row"><h2>{d.name}</h2><b>{rem!==null?fmt(rem):fmt(paidOf(d))}</b></div>

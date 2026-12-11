@@ -6,6 +6,7 @@ import {remainingOf} from '../lib/debt';
 import {occurrences} from '../lib/bills';
 import {isLiveLease} from '../lib/bike';
 import {expectedRenewalInterest} from '../lib/pawn';
+import {BUCKETS} from '../lib/funds';
 
 const num=v=>Number.isFinite(v)?v:0;
 const pad=n=>String(n).padStart(2,'0');
@@ -170,4 +171,19 @@ export function cashFlowForecast({openingFreeCash,today,days=60,period,sources,r
   const rows=givenRows||occurrences(bills||[],billMonths||{},today,end);
   const events=forecastEvents({today,days,period,sources,receipts,billRows:rows,debts,pawns});
   return {events,rows,...forecastCashFlow({startDate:today,openingFreeCash,events,days})};
+}
+
+// F-72: Medical and Emergency spending has no plan line. It is a draw from a fund (category `funded`) carrying a tag,
+// so it is listed here with its tag and funding source, for one period (monthly) or a year.
+export const MEDICAL_TAGS=['Medical','Emergency'];
+export function medicalSpending({expenses=[],periodId=null,year=null,fundNames=FUND_NAMES,bucketNames=Object.fromEntries(BUCKETS.map(b=>[b.id,b.name]))}={}){
+  const keep=e=>e&&!e.deleted&&e.categoryId==='funded'&&MEDICAL_TAGS.includes(e.tag)
+    &&(periodId?e.periodId===periodId:true)&&(year?String(e.periodId||e.date||'').startsWith(`${year}-`):true);
+  const rows=expenses.filter(keep).map(e=>({
+    id:e.id,date:String(e.date||''),tag:e.tag,amount:num(e.amount)-num(e.refunded),
+    reason:String(e.reason||e.note||''),fundId:e.fundId||'',
+    source:`${fundNames[e.fundId]||e.fundId||'Fund'}${e.bucket?` · ${bucketNames[e.bucket]||e.bucket}`:''}`,
+  })).filter(r=>r.amount>0).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+  const byTag=Object.fromEntries(MEDICAL_TAGS.map(t=>[t,rows.filter(r=>r.tag===t).reduce((s,r)=>s+r.amount,0)]));
+  return {rows,byTag,total:rows.reduce((s,r)=>s+r.amount,0)};
 }

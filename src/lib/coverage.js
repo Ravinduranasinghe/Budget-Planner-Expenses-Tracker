@@ -11,7 +11,7 @@ const n=v=>Number(v)||0,pos=v=>Math.max(0,n(v));
 export function coveredBy(catId,transfers=[]){
   const net=new Map();
   for(const t of transfers){
-    if(!t||!(n(t.amount)>0))continue;
+    if(!t||!(n(t.amount)>0)||t.from===t.to)continue; // a move between two sub-categories of one category changes no category budget (F-20)
     const into=t.to===catId,out=t.from===catId;if(!into&&!out)continue;
     const other=into?t.from:t.to,r=net.get(other)||{fromId:other,amount:0,by:null,reason:'',at:null,count:0};
     r.amount+=into?n(t.amount):-n(t.amount);r.count++;

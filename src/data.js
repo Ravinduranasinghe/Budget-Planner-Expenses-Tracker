@@ -3,7 +3,7 @@ import {db} from './firebase';
 import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
 import {fmt} from './lib/money';
-import {totalPlanned,validThresholds} from './lib/calc';import {parseTags} from './lib/tags';import {reportFailure} from './lib/sync';
+import {totalPlanned,validThresholds,transferDeltas,parseRef} from './lib/calc';import {parseReminderDays,validBillLead,MAX_BILL_LEAD} from './lib/reminders';import {parseTags} from './lib/tags';import {reportFailure} from './lib/sync';
 import {restoreState} from './lib/restore';import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
 import {ser,revive,SCHEMA} from './lib/backup';import {migrateLive} from './lib/migrate';import {addPricePoint} from './phase5/insights';
 const hh=id=>doc(db,'households',id);
@@ -78,13 +78,19 @@ export function editExpense(hid,user,startDay,old,e,reason=''){
   b.set(hist(hid),{entity:'expense',entityId:old.id,action:'edit',old:pick(old),new:pick({...nx,tags:parseTags(e.tags)}),by:user.uid,at:serverTimestamp(),reason});
   return b.commit();
 }
-// F-20: move budget between categories; needs a connection (F-91). Used(from)+=amt, Used(to)-=amt per 6.1.
-export function transferBudget(hid,user,periodId,from,to,amount,reason){
-  const b=writeBatch(db),t=doc(collection(db,'households',hid,'transfers'));
-  b.set(t,{periodId,from,to,amount,reason,by:user.uid,at:serverTimestamp()});
-  b.set(sumRef(hid,periodId,from),{used:increment(amount)},{merge:true});
-  b.set(sumRef(hid,periodId,to),{used:increment(-amount)},{merge:true});
-  b.set(hist(hid),{entity:'transfer',entityId:t.id,action:'transfer',old:{from,to},new:{amount},by:user.uid,at:serverTimestamp(),reason});
+// F-20: move budget between categories or sub-categories ('cat' or 'cat/sub'); needs a connection (F-91).
+// Used(from)+=amt, Used(to)-=amt per 6.1. `labels` ({from,to}) are the readable names, kept in the append-only history.
+export function transferBudget(hid,user,periodId,from,to,amount,reason,labels={}){
+  const f=parseRef(from),t=parseRef(to),d=transferDeltas(from,to,amount);
+  if(!Object.keys(d).length)return Promise.reject(new Error('Choose two different lines to move between (a category cannot move into its own sub-category).'));
+  const b=writeBatch(db),tr=doc(collection(db,'households',hid,'transfers'));
+  b.set(tr,{periodId,from:f.cat,to:t.cat,fromSub:f.sub,toSub:t.sub,amount,reason,by:user.uid,at:serverTimestamp()});
+  for(const [c,v] of Object.entries(d)){
+    const u={};if(v.used)u.used=increment(v.used);
+    if(Object.keys(v.subs).length)u.subs=Object.fromEntries(Object.entries(v.subs).map(([k,a])=>[k,increment(a)]));
+    b.set(sumRef(hid,periodId,c),u,{merge:true});
+  }
+  b.set(hist(hid),{entity:'transfer',entityId:tr.id,action:'transfer',old:{from:f.cat,to:t.cat,fromSub:f.sub,toSub:t.sub,...(labels.from?{fromLabel:labels.from}:{}),...(labels.to?{toLabel:labels.to}:{})},new:{amount},by:user.uid,at:serverTimestamp(),reason});
   return b.commit();
 }
 export const savePreset=(hid,p)=>writeBatch(db).set(doc(collection(db,'households',hid,'presets')),p).commit();
@@ -185,6 +191,15 @@ export function saveThresholds(hid,user,t){
   const v={warn:t.warn,over:t.over,alert:t.alert},b=writeBatch(db);
   b.update(hh(hid),{thresholds:v});
   b.set(hist(hid),{entity:'settings',entityId:'thresholds',action:'edit',detail:`Status colours: amber ${v.warn}%, red ${v.over}%, alert ${v.alert}%`,by:user.uid,at:serverTimestamp()});
+  return b.commit();
+}
+// F-197: chosen reminder steps and the bill lead time, stored on the household document (no rules change).
+export function saveReminders(hid,user,{days,billLead}){
+  const r=parseReminderDays(days);if(!r.ok)return Promise.reject(new Error(r.error));
+  if(!validBillLead(billLead))return Promise.reject(new Error(`Bill reminder must be 0 to ${MAX_BILL_LEAD} days before the due date`));
+  const b=writeBatch(db);
+  b.update(hh(hid),{reminderDays:r.days,billLeadDays:billLead});
+  b.set(hist(hid),{entity:'settings',entityId:'reminders',action:'edit',detail:`Reminders: pawn, documents and calendar ${r.days.join(', ')} days before; bills ${billLead} day${billLead===1?'':'s'} before`,by:user.uid,at:serverTimestamp()});
   return b.commit();
 }
 // F-163 per-user prefs and read marker; F-161 devices.

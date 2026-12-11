@@ -7,7 +7,7 @@ import {contributionRows,pendingTotal} from '../lib/funds';
 import {leaseDue} from '../lib/bike';
 import {loadReportData} from '../data4';
 import {saveFile} from '../lib/files';
-import {monthlyComparison,spendingSeries,yearReport,netWorth,freeCash,cashFlowForecast,shiftPeriodId,periodLabel} from '../phase4/reports';
+import {monthlyComparison,spendingSeries,yearReport,medicalSpending,netWorth,freeCash,cashFlowForecast,shiftPeriodId,periodLabel} from '../phase4/reports';
 import {compareClose,periodStatus,statusText} from '../phase4/periods';
 import {monthlyReport,reportCsv,reportPdf} from '../phase4/export';
 
@@ -50,7 +50,9 @@ export function ReportView({startDay=1,today,period,cats=[],allCats=[],funds={},
   const nw=useMemo(()=>netWorth({accounts,funds,debts,pawns}),[accounts,funds,debts,pawns]);
   const rows=useMemo(()=>occurrences(bills,billMonths,today,addDays(today,59).slice(0,7)),[bills,billMonths,today]);
   const periodBills=useMemo(()=>occurrences(bills,billMonths,today,p.end.slice(0,7)).filter(r=>r.due>=p.start&&r.due<=p.end),[bills,billMonths,today,p.start,p.end]);
-  const monthly=useMemo(()=>monthlyReport({period:{...p,id:currentId,label:p.label||currentId.slice(0,7)},cats:allCats.length?allCats:cats,used:sumsByPeriod[currentId]||{},receipts:data?.receipts||[],bills:periodBills,pendingContrib,generated:today}),[p,currentId,allCats,cats,sumsByPeriod,data,pendingContrib,today,periodBills]);
+  const medMonth=useMemo(()=>medicalSpending({expenses:data?.medical||[],periodId:currentId}),[data,currentId]);
+  const medYear=useMemo(()=>medicalSpending({expenses:data?.medical||[],year}),[data,year]);
+  const monthly=useMemo(()=>monthlyReport({medical:medMonth,period:{...p,id:currentId,label:p.label||currentId.slice(0,7)},cats:allCats.length?allCats:cats,used:sumsByPeriod[currentId]||{},receipts:data?.receipts||[],bills:periodBills,pendingContrib,generated:today}),[p,currentId,allCats,cats,sumsByPeriod,data,pendingContrib,today,periodBills,medMonth]);
   const exportMonthly=kind=>saveFile(`family-budget-monthly-${currentId}.${kind}`,kind==='csv'?reportCsv(monthly):reportPdf(monthly),kind==='csv'?'text/csv':'application/pdf');
   const cf=useMemo(()=>freeCash({accounts,funds,debts,pawns,rows,period:p,pendingContrib}),[accounts,funds,debts,pawns,rows,p,pendingContrib]);
   const forecast=useMemo(()=>cashFlowForecast({openingFreeCash:cf.free,today,days:60,period:p,sources,receipts:data?.receipts||[],bills,billMonths,debts,pawns,rows}),[cf.free,today,p,sources,data,bills,billMonths,debts,pawns,rows]);
@@ -90,6 +92,16 @@ export function ReportView({startDay=1,today,period,cats=[],allCats=[],funds={},
         <div className="mu">Same period last year {amountText(r.lastYear.amount)} · {changeText(r.lastYear)}</div>
       </div>)}
       {cmp.rows.length===0&&<p className="mu">No spending recorded in this period or its comparison periods.</p>}
+    </div>
+
+    <div className="card">
+      <h2>Medical and emergency spending</h2>
+      <p className="mu">Paid from a fund, so it has no plan line. Shown with its tag and where the money came from.</p>
+      <div className="row"><span>This period</span><b>{fmt(medMonth.total)}</b></div>
+      {medMonth.rows.map(m=><div key={m.id} className="row" style={{fontSize:'.9rem'}}><span>{m.date} · {m.tag} · from {m.source}{m.reason?` · ${m.reason}`:''}</span><span>{fmt(m.amount)}</span></div>)}
+      {medMonth.rows.length===0&&<p className="mu">Nothing this period.</p>}
+      <div className="row"><span>{year} total</span><b>{fmt(medYear.total)}</b></div>
+      <div className="row" style={{fontSize:'.9rem'}}><span>Medical {fmt(medYear.byTag.Medical)} · Emergency {fmt(medYear.byTag.Emergency)}</span><span>{medYear.rows.length} entr{medYear.rows.length===1?'y':'ies'}</span></div>
     </div>
 
     <div className="card">
