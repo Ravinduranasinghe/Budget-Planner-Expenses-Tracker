@@ -5,7 +5,7 @@ import {periodFor} from './lib/period';
 import {fmt} from './lib/money';
 import {totalPlanned} from './lib/calc';
 import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
-import {ser,revive} from './lib/backup';
+import {ser,revive} from './lib/backup';import {addPricePoint} from './phase5/insights';
 const hh=id=>doc(db,'households',id);
 
 // F-02/F-160: single-use, 7-day, revocable invite. Code = "<hid>.<secret>"
@@ -245,7 +245,7 @@ export function tickItem(hid,user,startDay,lid,item,exp,{price,method,store,date
   else b.set(dref(hid,'expenses',eid),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp(),shopItem:item.id,listId:lid});
   bump(b,hid,x,1);
   b.update(dref(hid,'lists',lid,'items',item.id),{done:true,actual:price,store:x.merchant,lastPrice:price,doneBy:user.uid,doneAt:serverTimestamp()});
-  if(template)b.update(dref(hid,'templateItems',template.id),{lastPrice:price});
+  if(template)b.update(dref(hid,'templateItems',template.id),{lastPrice:price,priceLog:addPricePoint(template.priceLog||[],date,price).slice(-60)});
   return b.commit();
 }
 export function untickItem(hid,user,lid,item,exp){
