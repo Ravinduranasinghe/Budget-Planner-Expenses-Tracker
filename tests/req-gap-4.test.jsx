@@ -603,7 +603,13 @@ describe('F-195 receipt library',()=>{
     expect(out).toContain(driveLink('F1'));expect(out).toContain('Rice');expect(out).toContain('Linked expenses');
   });
   it('detects the same photo uploaded twice',()=>{expect(duplicates({fingerprint:'abc'},lib)[0].strength).toBe('photo');});
-  it.todo('search by the linked expense (its note or merchant)');
+  it('searches by the linked expense (its note or merchant), from the saved text or the expenses on the phone',()=>{
+    const ex=[{id:'e1',note:'Weekly groceries',merchant:'Arpico'}];
+    const f=(q,r=lib,e=[])=>searchReceipts(r,{q},id=>id,e).map(x=>x.id);
+    expect(f('groceries',lib,ex)).toEqual(['r1']);expect(f('arpico',lib,ex)).toEqual(['r1']);expect(f('groceries')).toEqual([]);
+    expect(f('birthday',[{...lib[1],expenseText:'Birthday cake'}])).toEqual(['r2']);
+    expect(src('src/data10.js')).toContain('expenseText:[expense.note,expense.merchant]');
+  });
 });
 
 describe('F-197 reminders, with critical ones inside the app every time it opens',()=>{

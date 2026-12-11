@@ -203,7 +203,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   if(view==='funds')return <main>{head}<Funds hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} funds={funds} contribs={contribs} ledgers={ledgers} accounts={accounts} methods={methods} debts={debts}/></main>;
   if(view==='accounts')return <main>{head}<Accounts hid={hh.id} user={user} today={today} H={H} accounts={accounts} funds={{...funds,pawnReserves:{balance:pawns.reduce((s,w)=>s+(w.reserve||0),0)}}} recs={recs}/></main>;
   if(view==='reports')return <main>{head}<Reports hid={hh.id} startDay={startDay} today={today} period={p} cats={cats} allCats={allCats} funds={funds} accounts={accounts} debts={debts} pawns={pawns} bills={bills} billMonths={billMonths} sources={sources} contribs={contribs}/></main>;
-  if(view==='receipts')return <main>{head}<Receipts hid={hh.id} receipts={scans} catName={name} only={oneScan} onAll={()=>setOneScan(null)} onScan={()=>setView('scan')}/></main>;
+  if(view==='receipts')return <main>{head}<Receipts hid={hh.id} expenses={exps} receipts={scans} catName={name} only={oneScan} onAll={()=>setOneScan(null)} onScan={()=>setView('scan')}/></main>;
   if(view==='scan')return <main>{head}<Scan hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} receipts={scans} expenses={exps} template={tpl}
     listItems={Object.entries(itemsByList).flatMap(([listId,l])=>l.map(i=>({...i,listId})))} onDone={()=>setView('home')}/></main>;
   if(view==='import')return <main>{head}<Import hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} methods={methods}/></main>;

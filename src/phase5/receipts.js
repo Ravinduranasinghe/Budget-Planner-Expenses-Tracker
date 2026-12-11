@@ -110,8 +110,14 @@ export function duplicates({fingerprint,total,date,store},receipts=[],expenses=[
 }
 
 // ---------- F-195 library search ----------
-export function searchReceipts(receipts=[],{q='',from='',to=''}={},catName=id=>id){
+// F-195: also searches the note and merchant of the linked expenses. `expenseText` is saved on the receipt when it is linked
+// (so older months need no extra reads); `expenses` are the ones already on the phone, which also covers older receipts.
+export const linkedText=(r,expenses=[])=>{
+  const by=new Map(expenses.map(e=>[e.id,e]));
+  return [r.expenseText,...(r.expenseIds||[]).map(id=>by.get(id)).filter(Boolean).flatMap(e=>[e.note,e.merchant])].filter(Boolean).join(' ');
+};
+export function searchReceipts(receipts=[],{q='',from='',to=''}={},catName=id=>id,expenses=[]){
   const s=q.trim().toLowerCase();
-  return receipts.filter(r=>!r.removed&&(!from||r.date>=from)&&(!to||r.date<=to)&&(!s||[r.store,r.total,r.date,catName(r.categoryId),r.note,...(r.items||[]).map(i=>i.name)].join(' ').toLowerCase().includes(s)))
+  return receipts.filter(r=>!r.removed&&(!from||r.date>=from)&&(!to||r.date<=to)&&(!s||[r.store,r.total,r.date,catName(r.categoryId),r.note,linkedText(r,expenses),...(r.items||[]).map(i=>i.name)].join(' ').toLowerCase().includes(s)))
     .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 }

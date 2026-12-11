@@ -20,14 +20,14 @@ export function Attach({hid,user,expense}){
   return <label className="ghost sm">{busy?'Uploading…':'Attach receipt'}<input type="file" accept="image/*" hidden disabled={busy} onChange={e=>e.target.files[0]&&pick(e.target.files[0])}/></label>;
 }
 // F-195: search by store, date, amount, category or item; open the image and the linked expenses.
-export default function Receipts({hid,receipts,catName,onScan,only=null,onAll}){
+export default function Receipts({hid,receipts,catName,expenses=[],onScan,only=null,onAll}){
   const [q,setQ]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[linked,setLinked]=useState({});
-  const rows=only?receipts.filter(r=>r.id===only&&!r.removed):searchReceipts(receipts,{q,from,to},catName);
+  const rows=only?receipts.filter(r=>r.id===only&&!r.removed):searchReceipts(receipts,{q,from,to},catName,expenses);
   const show=async r=>{if(linked[r.id])return;try{const x=await Promise.all((r.expenseIds||[]).map(id=>loadExpense(hid,id)));setLinked(l=>({...l,[r.id]:x.filter(Boolean)}));}catch(e){console.error('linked expenses',e);}};
   return <>
     <button onClick={onScan}>Scan a bill</button>
     {only?<button className="ghost sm" onClick={onAll}>Show all receipts</button>:<>
-      <input placeholder="Search store, amount, category or item" value={q} onChange={e=>setQ(e.target.value)}/>
+      <input placeholder="Search store, amount, category, item or expense note" value={q} onChange={e=>setQ(e.target.value)}/>
       <div className="row"><input type="date" aria-label="From date" value={from} onChange={e=>setFrom(e.target.value)}/><input type="date" aria-label="To date" value={to} onChange={e=>setTo(e.target.value)}/></div></>}
     {rows.map(r=><div key={r.id} className="card">
       <div className="row"><b>{r.store||'No store name'}</b><b>{fmt(r.total)}</b></div>
