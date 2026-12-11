@@ -2,10 +2,11 @@ import React,{useState} from 'react';
 import {createMonthList,createList,newListId,newTemplateId,saveItem,removeItem,saveTemplateItem,removeTemplateItem,tickItem,untickItem,loadExpense} from '../data';
 import {fmt} from '../lib/money';import {TAGS,listTotals,itemExpenseId,listIdFor,quickItem} from '../lib/shop';
 import {ITEM_SUBS,frequentItems} from '../phase5/insights';
+import {shareText,dueItems} from '../phase6/shopping';
 import {Sheet,Seg,fire,whole,digits,conflictMsg} from './ui';
 
 // F-50..F-54, F-57. Ticking asks for the price, then creates exactly one expense (fixed id), so a retry or a second phone cannot double count.
-export default function Shop({hid,user,startDay,today,period,list,items,template,expMap,sums,cats,methods,lists=[],onList,past=[]}){
+export default function Shop({hid,user,startDay,today,period,list,items,template,expMap,sums,cats,methods,lists=[],onList,past=[],allItems=items}){
   const [sheet,setSheet]=useState(null),[busy,setBusy]=useState(false);
   const view=items.filter(i=>!i.removed).map(i=>{const e=expMap[itemExpenseId(i.id)],live=e&&!e.deleted;return {...i,done:!!i.done&&(!e||live),actual:live?e.amount:i.actual};}).sort((a,b)=>(a.done-b.done)||((a.order||0)-(b.order||0)));
   const T=listTotals(view),room=id=>{const c=cats.find(x=>x.id===id);return c?c.planned-(sums[id]||0):0;};
@@ -25,6 +26,10 @@ export default function Shop({hid,user,startDay,today,period,list,items,template
   // F-59: pick a list, or add another. F-58: one tap adds a frequent item that is not already on this list.
   const monthly=listIdFor(period.id),addList=()=>{const n=prompt('List name (e.g. Weekly vegetables, Pharmacy)')?.trim();if(!n)return;const id=newListId(period.id);fire(createList(hid,user,period,id,n));onList?.(id);};
   const tabs=<div className="chips">{[{id:monthly,name:'Monthly essentials'},...lists.filter(l=>l.id!==monthly)].map(l=><button key={l.id} className={(list?.id||monthly)===l.id?'on':''} onClick={()=>onList?.(l.id)}>{l.name}</button>)}<button onClick={addList}>+ New list</button></div>;
+  const due=list?dueItems(template,today,allItems):[];
+  const share=async()=>{const text=shareText(list.name||'Shopping list',view);
+    try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);alert('List copied. Paste it into WhatsApp or SMS.');}}catch(e){if(e?.name!=='AbortError')prompt('Copy the list:',text);}};
+  const addDue=d=>fire(saveItem(hid,list.id,null,{name:d.t.name,qty:d.t.qty||1,unit:d.t.unit||'',planned:d.t.lastPrice??d.t.price??0,lastPrice:d.t.lastPrice??d.t.price??0,tag:d.t.tag||'essentials',sub:d.t.sub||'Other',store:d.t.store||'',note:d.t.note||'',templateId:d.t.id}));
   const quick=list?frequentItems(past,{exclude:view.map(i=>i.name)}):[];
   if(!list)return <>{tabs}
     <div className="card"><h2>No list for {period.label}</h2><p className="mu">Create it from your master template. All {template.length} item{template.length===1?'':'s'} start unticked, with last month's prices.</p>
@@ -42,6 +47,8 @@ export default function Shop({hid,user,startDay,today,period,list,items,template
           <div className="mu">{it.qty||1} {it.unit||''} · planned {fmt(it.planned||0)}{it.done?` · paid ${fmt(it.actual)}`:''}{it.store?` · ${it.store}`:''}{it.note?` · ${it.note}`:''}</div></div>
         {!it.done&&<button className="ghost sm" onClick={()=>setSheet({t:'item',it})}>Edit</button>}</div></div>)}
     {view.length===0&&<p className="mu">The list is empty. Add items below.</p>}
+    {due.length>0&&<><span className="mu">Time to buy again</span><div className="chips">{due.map(d=><button key={d.t.id} onClick={()=>addDue(d)}>+ {d.t.name} ({d.days} days)</button>)}</div></>}
+    {view.some(i=>!i.done)&&<button className="ghost" onClick={share}>Share this list</button>}
     {quick.length>0&&<><span className="mu">Quick add from past shopping</span><div className="chips">{quick.map(s=><button key={s.name} onClick={()=>fire(saveItem(hid,list.id,null,quickItem(s)))}>+ {s.name}</button>)}</div></>}
     <button onClick={()=>setSheet({t:'item'})}>+ Add item</button>
     <Template hid={hid} template={template} setSheet={setSheet}/>
@@ -58,9 +65,9 @@ function Forms({sheet,setSheet,hid,user,list,template,methods,doTick}){
   const close=()=>setSheet(null);
   if(sheet.t==='tick')return <Tick it={sheet.it} methods={methods} onClose={close} onSave={v=>doTick(sheet.it,v)}/>;
   if(sheet.t==='item')return <ItemForm it={sheet.it} onClose={close} onSave={(v,toTpl)=>{
-    const tid=toTpl?newTemplateId():null;
-    fire(saveItem(hid,list.id,sheet.it?.id,tid?{...v,templateId:tid}:v));if(tid)fire(saveTemplateItem(hid,tid,{name:v.name,qty:v.qty,unit:v.unit,price:v.planned,lastPrice:v.planned,tag:v.tag,sub:v.sub,store:v.store}));close();}} onRemove={sheet.it&&(()=>{fire(removeItem(hid,list.id,sheet.it.id));close();})}/>;
-  if(sheet.t==='tpl')return <ItemForm tpl it={sheet.it&&{...sheet.it,planned:sheet.it.lastPrice??sheet.it.price}} onClose={close} onSave={v=>{fire(saveTemplateItem(hid,sheet.it?.id,{name:v.name,qty:v.qty,unit:v.unit,price:v.planned,lastPrice:v.planned,tag:v.tag,sub:v.sub,store:v.store,note:v.note}));close();}}/>;
+    const tid=toTpl?newTemplateId():null,{every,...row}=v;
+    fire(saveItem(hid,list.id,sheet.it?.id,tid?{...row,templateId:tid}:row));if(tid)fire(saveTemplateItem(hid,tid,{name:v.name,qty:v.qty,unit:v.unit,price:v.planned,lastPrice:v.planned,tag:v.tag,sub:v.sub,store:v.store}));close();}} onRemove={sheet.it&&(()=>{fire(removeItem(hid,list.id,sheet.it.id));close();})}/>;
+  if(sheet.t==='tpl')return <ItemForm tpl it={sheet.it&&{...sheet.it,planned:sheet.it.lastPrice??sheet.it.price}} onClose={close} onSave={v=>{fire(saveTemplateItem(hid,sheet.it?.id,{name:v.name,qty:v.qty,unit:v.unit,price:v.planned,lastPrice:v.planned,tag:v.tag,sub:v.sub,store:v.store,note:v.note,every:v.every}));close();}}/>;
   return null;
 }
 function Tick({it,methods,onSave,onClose}){
@@ -74,8 +81,8 @@ function Tick({it,methods,onSave,onClose}){
     <button disabled={!(+p>0)} onClick={()=>onSave({price:whole(p),method:m,store:store.trim()})}>Save and tick</button></Sheet>;
 }
 function ItemForm({it,tpl,onSave,onRemove,onClose}){
-  const [name,setName]=useState(it?.name||''),[qty,setQty]=useState(String(it?.qty??1)),[unit,setUnit]=useState(it?.unit||''),[pl,setPl]=useState(String(it?.planned??'')),[store,setStore]=useState(it?.store||''),[note,setNote]=useState(it?.note||''),[tag,setTag]=useState(it?.tag||'essentials'),[toTpl,setToTpl]=useState(false),[sb,setSb]=useState(it?.sub||'Grocery');
-  const v=()=>({name:name.trim(),qty:+qty>0?+qty:1,unit:unit.trim(),planned:whole(pl),store:store.trim(),note:note.trim(),tag,sub:sb});
+  const [name,setName]=useState(it?.name||''),[qty,setQty]=useState(String(it?.qty??1)),[unit,setUnit]=useState(it?.unit||''),[pl,setPl]=useState(String(it?.planned??'')),[store,setStore]=useState(it?.store||''),[note,setNote]=useState(it?.note||''),[tag,setTag]=useState(it?.tag||'essentials'),[toTpl,setToTpl]=useState(false),[sb,setSb]=useState(it?.sub||'Grocery'),[every,setEvery]=useState(it?.every?String(it.every):'');
+  const v=()=>({name:name.trim(),qty:+qty>0?+qty:1,unit:unit.trim(),planned:whole(pl),store:store.trim(),note:note.trim(),tag,sub:sb,every:whole(every)});
   return <Sheet title={`${it?'Edit':'Add'} ${tpl?'template item':'item'}`} onClose={onClose}>
     <input placeholder="Item (e.g. Rice)" value={name} onChange={e=>setName(e.target.value)}/>
     <Seg value={tag} onChange={setTag} options={[['essentials','Essentials'],['food','Food (snacks, ready meals)']]}/>
@@ -84,6 +91,7 @@ function ItemForm({it,tpl,onSave,onRemove,onClose}){
     <input inputMode="numeric" placeholder="Planned price each (Rs.)" value={pl} onChange={e=>setPl(digits(e.target.value))}/>
     <input placeholder="Store (optional)" value={store} onChange={e=>setStore(e.target.value)}/>
     <input placeholder="Note (optional)" value={note} onChange={e=>setNote(e.target.value)}/>
+    {tpl&&<label className="mu">Buy again every … days (optional)<input inputMode="numeric" value={every} onChange={e=>setEvery(digits(e.target.value))}/></label>}
     {!tpl&&!it&&<label className="row"><span>Also add to the master template</span><input type="checkbox" style={{width:28,minHeight:28}} checked={toTpl} onChange={e=>setToTpl(e.target.checked)}/></label>}
     <button disabled={!name.trim()} onClick={()=>onSave(v(),toTpl)}>Save</button>
     {onRemove&&<button className="ghost" onClick={()=>confirm('Remove this item from the list?')&&onRemove()}>Remove from list</button>}</Sheet>;

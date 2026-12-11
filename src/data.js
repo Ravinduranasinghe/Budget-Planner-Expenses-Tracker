@@ -118,9 +118,9 @@ export const updateCategory=(hid,user,cat,patch,reason='',pid)=>{
 };
 export const setPlanned=(hid,user,cat,amount,reason,pid)=>updateCategory(hid,user,cat,{planned:amount},reason,pid);
 // F-13: add a category (appended to the end) and swap order with a neighbour. Never deletes; archive instead (F-18 keeps past entries).
-export function addCategory(hid,user,{name,type,planned},order,reason,pid){
+export function addCategory(hid,user,{name,type,planned,note=''},order,reason,pid){
   const id=`c-${crypto.randomUUID().slice(0,8)}`,b=writeBatch(db);
-  b.set(catRef(hid,id),{name,type,planned,subs:[],order,archived:false});
+  b.set(catRef(hid,id),{name,type,planned,subs:[],order,archived:false,...(note?{note}:{})});
   b.set(hist(hid),{entity:'category',entityId:id,action:'add',detail:`Added category "${name}" (${fmt(planned)})`,by:user.uid,at:serverTimestamp(),reason});
   if(pid)b.set(per(hid,pid),{plan:{[id]:{name,planned}},updatedAt:serverTimestamp()},{merge:true});
   return b.commit();

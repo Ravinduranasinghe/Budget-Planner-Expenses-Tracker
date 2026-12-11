@@ -3,6 +3,7 @@ import {addExpense,editExpense,savePreset} from '../data';
 import {fmt} from '../lib/money';import {findDuplicate} from '../lib/calc';
 import {conflictMsg} from './ui';
 import {unusualExpense,categoryHistory} from '../phase5/insights';
+import {parseQuickEntry} from '../phase6/entry';
 const KEYS=['1','2','3','4','5','6','7','8','9','0','00','⌫'];
 
 // F-32: big keypad, presets and recent categories; F-173: duplicate warning; F-181: stale-copy guard.
@@ -23,12 +24,24 @@ export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh
     if(dup&&!confirm(`This looks like a duplicate: ${fmt(dup.amount)} on ${dup.date}${dup.note?` (${dup.note})`:''}, ${dup.method}. Save it anyway?`))return;
     onSaved(addExpense(hh.id,user,startDay,{...e,id:crypto.randomUUID()}));onClose();
   };
+  // F-38: spoken or typed text only fills the form; you check it and press Save.
+  const [quick,setQuick]=useState(''),[hearing,setHearing]=useState(false);
+  const Speech=typeof window!=='undefined'?window.SpeechRecognition||window.webkitSpeechRecognition:null;
+  const fill=text=>{const d=parseQuickEntry(text,cats,expenses);if(d.amount)setAmt(String(d.amount));if(d.categoryId){setCat(d.categoryId);setSub(d.subId);}if(d.note)setNote(d.note);};
+  const listen=()=>{
+    const r=new Speech();r.lang='en-IN';r.interimResults=false;
+    r.onresult=e=>{const t=e.results[0][0].transcript;setQuick(t);fill(t);};
+    r.onerror=e=>alert(e.error==='not-allowed'?'Microphone access is blocked for this app.':'Could not hear that. Type it instead.');
+    r.onend=()=>setHearing(false);setHearing(true);r.start();
+  };
   const usePreset=x=>{setAmt(String(x.amount));setCat(x.categoryId);setSub(x.subId||'');setMethod(x.method);setNote(x.name);};
   const recents=(recent||[]).map(id=>cats.find(x=>x.id===id)).filter(Boolean);
   return <div className="sheet" onClick={onClose}><div onClick={e=>e.stopPropagation()}>
     {changed&&<div className="warnbox overbox">This entry was changed on the other phone. Close and reopen it to edit the latest version.</div>}
     {!edit&&presets.length>0&&<div className="chips">{presets.map(x=><button key={x.id} onClick={()=>usePreset(x)}>★ {x.name} {fmt(x.amount)}</button>)}</div>}
     {!edit&&onScan&&<button className="ghost sm" onClick={onScan}>Scan a bill</button>}
+    {!edit&&<div className="row"><input placeholder="Quick entry: 500 bus fare" aria-label="Quick entry" value={quick} onChange={e=>setQuick(e.target.value)} onKeyDown={e=>e.key==='Enter'&&fill(quick)}/>
+      <button className="ghost sm" disabled={!quick.trim()} onClick={()=>fill(quick)}>Fill</button>{Speech&&<button className="ghost sm" aria-label="Speak the expense" disabled={hearing} onClick={listen}>{hearing?'Listening…':'🎤'}</button>}</div>}
     <div className="amt" role="status" aria-label="Amount">{fmt(+amt||0)}</div>
     <div className="keys">{KEYS.map(k=><button key={k} className="key" aria-label={k==='⌫'?'Backspace':k} onClick={()=>press(k)}>{k}</button>)}</div>
     {!edit&&recents.length>0&&<><span className="mu">Recent</span><div className="chips">{recents.map(x=><button key={x.id} className={cat===x.id?'on':''} onClick={()=>{setCat(x.id);setSub('');}}>{x.name}</button>)}</div></>}

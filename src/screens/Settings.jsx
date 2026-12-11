@@ -3,17 +3,19 @@ import {setStartDay,hasExpenses,revokeDevice,saveMethods,loadLedger,applyRebuild
 import {rebuild,diffSummaries} from '../lib/calc';
 import {fmt} from '../lib/money';
 import {getTheme,setTheme} from '../lib/theme';
+import {getPrivacy,setPrivacy} from '../lib/privacy';
 import {hasPin,setPin,clearPin,validPin,checkPin} from '../lib/pin';
 import {Seg,fire,digits} from './ui';
 const ago=t=>{const m=t?.toDate?Math.round((Date.now()-t.toDate())/60000):null;return m==null?'just now':m<2?'just now':m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} d ago`;};
 
 export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSignOut}){
-  const [newM,setNewM]=useState(''),[chk,setChk]=useState(null),[theme,setT]=useState(getTheme),[locked,setLocked]=useState(hasPin()),[locks,setLocks]=useState(null),[free,setFree]=useState(null);
+  const [newM,setNewM]=useState(''),[chk,setChk]=useState(null),[theme,setT]=useState(getTheme),[locked,setLocked]=useState(hasPin()),[locks,setLocks]=useState(null),[free,setFree]=useState(null),[priv,setPriv]=useState(getPrivacy);
   useEffect(()=>{hasExpenses(hid).then(x=>setFree(!x)).catch(()=>setFree(false));},[hid]);
   const live=devices.filter(d=>!d.revoked).sort((a,b)=>(b.lastActive?.toMillis?.()||0)-(a.lastActive?.toMillis?.()||0));
   return <>
     <div className="card"><h2>Appearance</h2><p className="mu">Saved on this phone only.</p>
       <Seg value={theme} onChange={t=>{setTheme(t);setT(t);}} options={[['system','Follow system'],['light','Light'],['dark','Dark']]}/></div>
+    <div className="card"><h2>Privacy</h2><label className="row"><span>Hide amounts on the dashboard until tapped</span><input type="checkbox" style={{width:28,minHeight:28}} checked={priv} onChange={e=>{setPrivacy(e.target.checked);setPriv(e.target.checked);}}/></label><p className="mu">Saved on this phone only. Other screens still show amounts.</p></div>
     <div className="card"><h2>Budget period</h2>
       <p className="mu">Periods run from day {H.startDay||1} to the day before the next one, in Sri Lanka time (UTC+5:30). Example: salary on the 25th gives the 25th to the 24th.</p>
       <select aria-label="Period start day" disabled={!free} value={H.startDay||1} onChange={e=>fire(setStartDay(hid,user,+e.target.value))}>{Array.from({length:28},(_,i)=><option key={i+1} value={i+1}>Starts on day {i+1}</option>)}</select>

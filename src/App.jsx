@@ -7,7 +7,7 @@ import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from '.
 import {status,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
-import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays,addDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';import {goalReminders} from './phase4/goals';import {sinkingReminders} from './phase4/sinking';import {healthIssues,buildDigest,weekKey} from './phase4/health';import Health from './screens/Health';import Insights from './screens/Insights';import {saveInsightSettings} from './data9';import {checkIn,checkinNote,unusualNotes,unusualSettings} from './phase5/insights';import {loadExpenseHistory,loadPeriodSums,loadPastItems} from './data9';import {shiftPeriodId} from './phase4/reports';import Scan from './screens/Scan';import Receipts,{Attach} from './screens/Receipts';import DigestCard from './screens/Digest';import Period from './screens/Period';
+import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays,addDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';import {goalReminders} from './phase4/goals';import {sinkingReminders} from './phase4/sinking';import {healthIssues,buildDigest,weekKey} from './phase4/health';import Health from './screens/Health';import Insights from './screens/Insights';import {saveInsightSettings} from './data9';import {checkIn,checkinNote,unusualNotes,unusualSettings} from './phase5/insights';import {loadExpenseHistory,loadPeriodSums,loadPastItems} from './data9';import {shiftPeriodId} from './phase4/reports';import Scan from './screens/Scan';import Import from './screens/Import';import {getPrivacy,moneyFor} from './lib/privacy';import {dueItems,dueNote} from './phase6/shopping';import Receipts,{Attach} from './screens/Receipts';import DigestCard from './screens/Digest';import Period from './screens/Period';
 import Add from './screens/Add';import Filters,{EMPTY} from './screens/Filters';import {conflictMsg} from './screens/ui';import Income from './screens/Income';import Shop from './screens/Shop';import Pawn from './screens/Pawn';import Backup from './screens/Backup';import More from './screens/More';import Plan from './screens/Plan';import Inbox from './screens/Inbox';import Settings from './screens/Settings';import Lock from './screens/Lock';import Opening from './screens/Opening';
 
 export default function App(){
@@ -31,11 +31,11 @@ function Setup({user,onDone}){
     <p className="mu">{err}</p></main>;
 }
 
-const TITLES={vault:'Documents',calendar:'Calendar',bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',scan:'Scan a bill',receipts:'Receipts',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds and goals',accounts:'Accounts',split:'Split a purchase',reports:'Reports',period:'Month close',health:'Health check',insights:'Insights'};
-const TAB={vault:'more',calendar:'more',bills:'more',debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more',reports:'more',period:'more',health:'more',insights:'more',scan:'more',receipts:'more'};
+const TITLES={vault:'Documents',calendar:'Calendar',bills:'Bills',home:'Budget',shop:'Shop',income:'Income',more:'More',plan:'Plan',inbox:'Alerts',history:'Adjustment history',import:'Import from CSV',scan:'Scan a bill',receipts:'Receipts',settings:'Settings',pawn:'Pawn loans',backup:'Backup and export',debts:'Debts',funds:'Funds and goals',accounts:'Accounts',split:'Split a purchase',reports:'Reports',period:'Month close',health:'Health check',insights:'Insights'};
+const TAB={vault:'more',calendar:'more',bills:'more',debts:'more',funds:'more',accounts:'more',split:'more',plan:'more',history:'more',settings:'more',pawn:'more',backup:'more',reports:'more',period:'more',health:'more',insights:'more',scan:'more',receipts:'more',import:'more'};
 
 function Home({user,hh,onSignOut,onSwitched}){
-  const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]),[sources,setSources]=useState([]),[receipts,setReceipts]=useState([]),[tpl,setTpl]=useState([]),[pawns,setPawns]=useState([]),[lists,setLists]=useState([]),[itemsByList,setItemsByList]=useState({}),[listId,setListId]=useState(null),[past,setPast]=useState([]),[prevSums,setPrevSums]=useState([]),[expHistory,setExpHistory]=useState([]),[scans,setScans]=useState([]),[oneScan,setOneScan]=useState(null),[households,setHouseholds]=useState([]);
+  const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]),[sources,setSources]=useState([]),[receipts,setReceipts]=useState([]),[tpl,setTpl]=useState([]),[pawns,setPawns]=useState([]),[lists,setLists]=useState([]),[itemsByList,setItemsByList]=useState({}),[listId,setListId]=useState(null),[past,setPast]=useState([]),[prevSums,setPrevSums]=useState([]),[expHistory,setExpHistory]=useState([]),[scans,setScans]=useState([]),[oneScan,setOneScan]=useState(null),[revealed,setRevealed]=useState(false),[households,setHouseholds]=useState([]);
   const [debts,setDebts]=useState([]),[debtPays,setDebtPays]=useState([]),[funds,setFunds]=useState({}),[contribs,setContribs]=useState([]),[ledgers,setLedgers]=useState({}),[accounts,setAccounts]=useState([]),[recs,setRecs]=useState([]);
   const [bills,setBills]=useState([]),[billMonths,setBillMonths]=useState({});
   const [vault,setVault]=useState([]);
@@ -88,6 +88,15 @@ function Home({user,hh,onSignOut,onSwitched}){
   useEffect(()=>{if(!adding)return;let on=true;loadExpenseHistory(hh.id,[-5,-4,-3,-2,-1,0].map(k=>shiftPeriodId(p.id,k,startDay))).then(x=>on&&setExpHistory(x)).catch(e=>console.error('expense history',e));return()=>{on=false;};},[adding,hh.id,p.id,startDay]);
   // F-195: receipt records are only listened to while they are needed.
   useEffect(()=>{if(view!=='scan'&&view!=='receipts')return;return onSnapshot(collection(db,'households',hh.id,'receipts'),s=>setScans(s.docs.map(d=>({id:d.id,...d.data()}))),e=>console.error('receipts',e));},[view,hh.id]);
+  // F-39: home-screen shortcuts open the app with ?action=add or ?action=scan.
+  useEffect(()=>{
+    const a=new URLSearchParams(window.location.search).get('action');
+    if(!a)return;
+    window.history.replaceState(null,'',window.location.pathname);
+    if(a==='add')setModal({t:'add'});else if(a==='scan')setView('scan');
+  },[]);
+  // F-208: hide again whenever the app goes to the background.
+  useEffect(()=>{const f=()=>document.visibilityState==='hidden'&&setRevealed(false);document.addEventListener('visibilitychange',f);return()=>document.removeEventListener('visibilitychange',f);},[]);
   // F-58: past ticks are read only when the Shop screen opens.
   useEffect(()=>{if(view!=='shop')return;let on=true;loadPastItems(hh.id,p.id).then(x=>on&&setPast(x)).catch(e=>console.error('past items',e));return()=>{on=false;};},[view,hh.id,p.id]);
   // F-61: ledgers are only listened to while the Funds screen is open (quota-safe, F-189).
@@ -121,9 +130,10 @@ function Home({user,hh,onSignOut,onSwitched}){
     const n=checkinNote(checkIn({cats,sums,period:p,today,H}),p),byId=Object.fromEntries(prevSums.map(x=>[x.id,x.sums]));
     return [...(n?[n]:[]),...unusualNotes({cats:cats.filter(c=>c.type==='spending'||c.type==='fixed'),sums,sumsByPeriod:byId,periodIds:prevSums.map(x=>x.id),currentId:p.id,settings:unusualSettings(H)})];
   },[cats,sums,p,today,H,prevSums]);
+  const runOut=useMemo(()=>{const n=dueNote(dueItems(tpl,today,Object.values(itemsByList).flat()));return n?[n]:[];},[tpl,today,itemsByList]);
   const goalNotes=useMemo(()=>goalReminders(funds,today),[funds,today]);
   const sinkNotes=useMemo(()=>sinkingReminders(funds,today),[funds,today]);
-  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today),goals:[...goalNotes,...insightNotes],sinking:sinkNotes}),[insightNotes,vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc,goalNotes,sinkNotes]);
+  const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setup:H.setup,pending,fmt,status,pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today),goals:[...goalNotes,...insightNotes,...runOut],sinking:sinkNotes}),[runOut,insightNotes,vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,H.setup,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc,goalNotes,sinkNotes]);
   const alerts=unreadCount(notes);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);
@@ -157,12 +167,13 @@ function Home({user,hh,onSignOut,onSwitched}){
   if(view==='receipts')return <main>{head}<Receipts hid={hh.id} receipts={scans} catName={name} only={oneScan} onAll={()=>setOneScan(null)} onScan={()=>setView('scan')}/></main>;
   if(view==='scan')return <main>{head}<Scan hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} receipts={scans} expenses={exps} template={tpl}
     listItems={Object.entries(itemsByList).flatMap(([listId,l])=>l.map(i=>({...i,listId})))} onDone={()=>setView('home')}/></main>;
+  if(view==='import')return <main>{head}<Import hid={hh.id} user={user} startDay={startDay} today={today} period={p} cats={cats} methods={methods}/></main>;
   if(view==='insights')return <main>{head}<Insights cats={cats} sums={sums} period={p} today={today} H={H} tpl={tpl} items={Object.values(itemsByList).flat()} debts={debts} funds={funds} income={income} payments={debtPays} history={prevSums.map(x=>x.sums)} onSuggest={r=>{const c=cats.find(x=>x.id===r.id);if(c&&confirm(`Change ${c.name} from ${fmt(c.planned)} to ${fmt(r.suggested)}?`))setPlanned(hh.id,user,c,r.suggested,'Suggested from the 3-month average',p.id).catch(e=>alert(e.message));}} onSettings={x=>saveInsightSettings(hh.id,x).catch(e=>console.error('insight settings',e))}/></main>;
   if(view==='health')return <main>{head}<Health issues={health} today={today} period={period} onGo={setView}/></main>;
   if(view==='period')return <main>{head}<Period hid={hh.id} user={user} startDay={startDay} today={today} period={period} p={p} cats={cats} allCats={allCats} sums={sums} income={inc} receipts={receipts} bills={bills} billMonths={billMonths} contribRows={contribRows} funds={funds} accounts={accounts} debts={debts} pawns={pawns} H={H} recs={recs} onGo={setView}/></main>;
   if(view==='split')return <main>{head}<Split hid={hh.id} user={user} startDay={startDay} today={today} cats={cats} methods={methods} accounts={accounts.filter(a=>!a.archived)} onDone={()=>setView('home')}/></main>;
   if(view==='income')return <main>{head}<Income hid={hh.id} user={user} period={p} summary={inc} users={users} today={today}/></main>;
-  if(view==='shop')return <main>{head}<Shop hid={hh.id} user={user} startDay={startDay} today={today} period={p} list={list} lists={lists} onList={setListId} past={past} items={itemsByList[list?.id]||[]} template={tpl} expMap={expMap} sums={sums} cats={allCats} methods={methods}/></main>;
+  if(view==='shop')return <main>{head}<Shop hid={hh.id} user={user} startDay={startDay} today={today} period={p} list={list} lists={lists} onList={setListId} past={past} items={itemsByList[list?.id]||[]} template={tpl} allItems={Object.values(itemsByList).flat()} expMap={expMap} sums={sums} cats={allCats} methods={methods}/></main>;
   if(view==='pawn')return <main>{head}<Pawn hid={hh.id} user={user} startDay={startDay} today={today} pawns={pawns} methods={methods} accounts={accounts.filter(a=>!a.archived)}/></main>;
   if(view==='backup')return <main>{head}<Backup hid={hh.id} user={user} H={H} households={households} onSwitched={onSwitched}/></main>;
   if(view==='plan')return <main>{head}<Plan hid={hh.id} user={user} cats={cats} allCats={allCats} income={income} pid={p.id}/></main>;
@@ -178,38 +189,41 @@ function Home({user,hh,onSignOut,onSwitched}){
         {l.action==='delete'&&<div className="mu">Was {fmt(l.old.amount)} · {name(l.old.categoryId)} · {l.old.date}</div>}</>}
     </div>)}{log.length===0&&<p className="mu">No changes yet.</p>}</main>;
 
+  const privacy=getPrivacy(),hidden=privacy&&!revealed,money=moneyFor(hidden);
   return <main>
     {head}
+    {privacy&&<button className="ghost sm" onClick={()=>setRevealed(r=>!r)}>{hidden?'Show amounts':'Hide amounts'}</button>}
     <p className="mu">{p.start} → {p.end} · {left} days left · {pending?'Saved on this device, syncing…':'Synced'}</p>
-    {period&&!digestHidden&&<DigestCard digest={digest} onGo={setView} onHide={hideDigest}/>}
+    {period&&!digestHidden&&<DigestCard money={money} digest={digest} onGo={setView} onHide={hideDigest}/>}
     {soon.map(x=><div key={x.p.id} className={`warnbox ${x.state==='overdue'?'overbox':''}`} role="alert"><b>{x.state==='overdue'?`Pawn loan OVERDUE by ${-x.days} day${x.days===-1?'':'s'}`:x.days===0?'Pawn renewal is TODAY':`Pawn renewal in ${x.days} day${x.days===1?'':'s'}`}</b>: {x.p.item||x.p.ticket} at {x.p.shop||'pawn shop'}, {x.p.renewalDate}. <button className="ghost sm" onClick={()=>setView('pawn')}>Open</button></div>)}
-    {debts.filter(d=>isLiveLease(d)&&nextDue(d)&&diffDays(nextDue(d),today)<=7).map(d=><div key={d.id} className={`warnbox ${nextDue(d)<today?'overbox':''}`} role="alert">Lease instalment {fmt(d.instalment)} {nextDue(d)<today?'was':'is'} due {nextDue(d)}. <button className="ghost sm" onClick={()=>setView('debts')}>Open</button></div>)}
+    {debts.filter(d=>isLiveLease(d)&&nextDue(d)&&diffDays(nextDue(d),today)<=7).map(d=><div key={d.id} className={`warnbox ${nextDue(d)<today?'overbox':''}`} role="alert">Lease instalment {money(d.instalment)} {nextDue(d)<today?'was':'is'} due {nextDue(d)}. <button className="ghost sm" onClick={()=>setView('debts')}>Open</button></div>)}
     {billDue.length>0&&<div className={`warnbox ${billDue.some(r=>r.state==='missed')?'overbox':''}`} role="alert">Bills to pay: {billDue.map(r=>`${r.bill.name} (${r.state==='missed'?'missed ':''}${r.due})`).join(', ')}. <button className="ghost sm" onClick={()=>setView('bills')}>Open</button></div>}
-    {pendC>0&&<div className="warnbox">Pending contributions: {fmt(pendC)} ({contribRows.filter(r=>r.status==='pending').map(r=>r.name).join(', ')}). <button className="ghost sm" onClick={()=>setView('funds')}>Open funds</button></div>}
+    {pendC>0&&<div className="warnbox">Pending contributions: {money(pendC)} ({contribRows.filter(r=>r.status==='pending').map(r=>r.name).join(', ')}). <button className="ghost sm" onClick={()=>setView('funds')}>Open funds</button></div>}
     {backupStale&&<div className="warnbox">{H.lastBackupError?'The last backup failed.':H.lastVerifiedBackup?'The last verified backup is older than 24 hours.':'No verified backup yet.'} <button className="ghost sm" onClick={()=>setView('backup')}>Back up now</button></div>}
     {inc.late.length>0&&<div className="warnbox">Income not received yet: {inc.late.map(r=>`${r.s.name} (due ${r.due})`).join(', ')}. <button className="ghost sm" onClick={()=>setView('income')}>Open</button></div>}
-    {newPeriod&&<div className="infobox"><b>New period: {p.label}</b><p className="mu">Start it with last month's budget: {fmt(planned)} across {cats.length} categories. You can adjust anything and every change is logged.</p>
+    {newPeriod&&<div className="infobox"><b>New period: {p.label}</b><p className="mu">Start it with last month's budget: {money(planned)} across {cats.length} categories. You can adjust anything and every change is logged.</p>
       <div style={{display:'flex',gap:6}}><button onClick={()=>startPeriod(H.id,user,p,cats,H.lastPeriod).catch(e=>alert(e.message))}>Start with last month's budget</button><button className="ghost" onClick={()=>setView('plan')}>Review plan first</button></div></div>}
     {H.setup?.midMonth===undefined&&<div className="infobox"><b>Starting mid-month?</b><p className="mu">Enter what you have already spent this period so Remaining is right. The budget stays full.</p>
       <div style={{display:'flex',gap:6}}><button onClick={()=>setModal({t:'open'})}>Enter amounts</button><button className="ghost" onClick={()=>skipSetup(hh.id,'midMonth').catch(e=>alert(e.message))}>Skip for now</button></div></div>}
     {H.setup?.midMonth==='skipped'&&<p className="mu">Setup: already-spent amounts not entered. <button className="ghost sm" onClick={()=>setModal({t:'open'})}>Finish</button></p>}
-    <div className="card"><div className="row"><span>Expected income</span><b>{fmt(income)}</b></div><div className="row"><span>Received</span><b>{fmt(inc.received)}</b></div><div className="row"><span>Allocated</span><b>{fmt(planned)}</b></div><div className="row"><span>Unallocated</span><b>{fmt(un)}</b></div>
-      {un<0&&<p style={{color:'var(--over)'}}>⚠ Allocated exceeds income by {fmt(-un)}</p>}
-      <div className="row"><span>Safe daily spend</span><b>{fmt(sum.safeDaily)}</b></div>{sum.overBy>0&&<p style={{color:'var(--over)'}}>Over by {fmt(sum.overBy)}</p>}
+    <div className="card"><div className="row"><span>Expected income</span><b>{money(income)}</b></div><div className="row"><span>Received</span><b>{money(inc.received)}</b></div><div className="row"><span>Allocated</span><b>{money(planned)}</b></div><div className="row"><span>Unallocated</span><b>{money(un)}</b></div>
+      {un<0&&<p style={{color:'var(--over)'}}>⚠ Allocated exceeds income by {money(-un)}</p>}
+      <div className="row"><span>Safe daily spend</span><b>{money(sum.safeDaily)}</b></div>{sum.overBy>0&&<p style={{color:'var(--over)'}}>Over by {money(sum.overBy)}</p>}
       <button className="ghost sm" onClick={()=>setModal({t:'move'})}>Move money between categories</button></div>
     {cats.map(c=>{const used=sums[c.id]||0,s=status(used,c.planned),it=itemised(c);return <div key={c.id} className={`card ${s.key}`}>
       <div className="row"><h2>{c.name}</h2><span className="tag">{s.label}</span></div>
+      {c.note&&<p className="mu">{c.note}</p>}
       <div className="bar"><i style={{width:Math.min(100,s.pct)+'%'}}/></div>
-      <div className="row mu"><span>Used {fmt(used)} · {s.pct}%</span><span>Left {fmt(c.planned-used)} of {fmt(c.planned)}</span></div>
-      {(it.sum>0||c.type==='fixed')&&<p className="mu">Itemised {fmt(it.sum)} · Not yet itemised {fmt(it.remainder)}{it.over>0&&<b style={{color:'var(--over)'}}> · sub-categories exceed {c.name} by {fmt(it.over)}</b>}</p>}
-      {c.subs?.filter(sb=>!sb.archived).map(sb=>{const su=subs[c.id]?.[sb.id]||0;return <div key={sb.id} className="row mu" style={{paddingLeft:10}}><span>{sb.name}{sb.dueDay?` (due ${sb.dueDay})`:''}</span><span>{fmt(su)}{sb.planned>0?` / ${fmt(sb.planned)}`:''}</span></div>;})}
+      <div className="row mu"><span>Used {money(used)} · {s.pct}%</span><span>Left {money(c.planned-used)} of {money(c.planned)}</span></div>
+      {(it.sum>0||c.type==='fixed')&&<p className="mu">Itemised {money(it.sum)} · Not yet itemised {money(it.remainder)}{it.over>0&&<b style={{color:'var(--over)'}}> · sub-categories exceed {c.name} by {money(it.over)}</b>}</p>}
+      {c.subs?.filter(sb=>!sb.archived).map(sb=>{const su=subs[c.id]?.[sb.id]||0;return <div key={sb.id} className="row mu" style={{paddingLeft:10}}><span>{sb.name}{sb.dueDay?` (due ${sb.dueDay})`:''}</span><span>{money(su)}{sb.planned>0?` / ${money(sb.planned)}`:''}</span></div>;})}
       <button className="ghost sm" onClick={()=>{const v=prompt('New planned amount (Rs.)',c.planned);if(v===null)return;const n=Math.round(+v);if(!(n>=0))return;const r=prompt('Reason for change');if(!r)return;setPlanned(hh.id,user,c,n,r,p.id);}}>Adjust</button>
     </div>;})}
     <div className="row"><h2>Expenses this period</h2></div>
     <input placeholder="Search note, category, method, amount" value={q} onChange={e=>setQ(e.target.value)}/>
     <Filters f={f} setF={setF} cats={allCats} methods={methods} users={users} shown={shown.length} total={exps.length}/>
     {shown.map(x=><div key={x.id} className="card" style={{opacity:x.deleted?.5:1}}>
-      <div className="row"><b>{fmt(x.amount)}{x.opening&&<> <span className="badge">opening</span></>}{x.fundId&&<> <span className="badge">from {name(x.fundId)}{x.tag?` · ${x.tag}`:''}</span></>}{x.contribution&&<> <span className="badge">contribution</span></>}{x.refunded>0&&<> <span className="badge">refunded {fmt(x.refunded)}</span></>}{x.splitGroup&&<> <span className="badge">split</span></>}</b><span className="mu">{x.date}{x.pending?' · Saved on this device':''}</span></div>
+      <div className="row"><b>{money(x.amount)}{x.opening&&<> <span className="badge">opening</span></>}{x.fundId&&<> <span className="badge">from {name(x.fundId)}{x.tag?` · ${x.tag}`:''}</span></>}{x.contribution&&<> <span className="badge">contribution</span></>}{x.refunded>0&&<> <span className="badge">refunded {money(x.refunded)}</span></>}{x.splitGroup&&<> <span className="badge">split</span></>}</b><span className="mu">{x.date}{x.pending?' · Saved on this device':''}</span></div>
       <div className="mu">{name(x.categoryId)}{x.subId?` › ${subName(x.categoryId,x.subId)}`:''} · {x.method} · {x.paidByName||'—'}{x.note?` · ${x.note}`:''}</div>
       {x.receiptId?<button className="ghost sm" onClick={()=>{setOneScan(x.receiptId);setView('receipts');}}>Receipt</button>:!x.deleted&&!x.opening&&<Attach hid={hh.id} user={user} expense={x}/>}
       {x.billKey?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this bill payment?')&&undoBillPayment(hh.id,user,x).catch(e=>alert(e.message))}>Undo bill payment</button>)
@@ -226,7 +240,7 @@ function Home({user,hh,onSignOut,onSwitched}){
         <button className="ghost sm" onClick={async()=>confirm('Replace the code? The old one stops working.')&&setInvite(await createInvite(hh.id,user,invite))}>Replace code</button>
         <p className="mu">Never expires. Works once; the household holds two people.</p></>
       :<button className="ghost" onClick={async()=>setInvite(await createInvite(hh.id,user))}>Create lifetime invite code</button>}</div>
-    {undo&&<div className="card" style={{position:'fixed',left:12,right:12,bottom:80,maxWidth:616,margin:'auto'}}><div className="row"><span>Saved {fmt(undo.amount)}</span><button className="sm" onClick={()=>doUndo(undo)}>Undo</button></div></div>}
+    {undo&&<div className="card" style={{position:'fixed',left:12,right:12,bottom:80,maxWidth:616,margin:'auto'}}><div className="row"><span>Saved {money(undo.amount)}</span><button className="sm" onClick={()=>doUndo(undo)}>Undo</button></div></div>}
     <button className="fab" onClick={()=>setModal({t:'add'})}>+ Add</button>
     {(modal?.t==='add'||modal?.t==='edit')&&<Add accounts={accounts.filter(a=>!a.archived)} cats={cats} presets={presets} methods={methods} recent={recent} expenses={exps} history={expHistory} unusual={unusualSettings(H)} onScan={()=>{setModal(null);setView('scan');}} changed={changed} hh={hh} user={user} today={today} startDay={startDay} edit={modal.x} onSaved={onSaved} onClose={()=>setModal(null)}/>}
     {modal?.t==='move'&&<Move cats={cats} hh={hh} user={user} pid={p.id} onClose={()=>setModal(null)}/>}
