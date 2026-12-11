@@ -1,7 +1,8 @@
 // Render smoke tests for the Phase 5a Insights screen and its settings cleaner.
 import React from 'react';
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {renderToStaticMarkup as html} from 'react-dom/server';
+vi.mock('../src/firebase',()=>({db:{},auth:{},provider:{}}));
 import {InsightsView} from '../src/screens/Insights.jsx';
 import {cleanInsightSettings} from '../src/phase5/insights.js';
 
@@ -24,5 +25,22 @@ describe('settings cleaner',()=>{
   it('keeps valid values and drops invalid ones',()=>{
     expect(cleanInsightSettings({checkinDay:'10',unusual:{medianMultiple:'2.5',averagePct:'150'}})).toEqual({checkinDay:10,unusual:{medianMultiple:2.5,averagePct:150}});
     expect(cleanInsightSettings({checkinDay:31,unusual:{medianMultiple:0,averagePct:50}})).toEqual({});
+  });
+});
+
+import Add from '../src/screens/Add.jsx';import Shop from '../src/screens/Shop.jsx';
+describe('5a gap screens',()=>{
+  it('warns about an unusual expense without disabling Save',()=>{
+    const h=html(<Add cats={cats} presets={[]} methods={['Cash']} expenses={[]} hh={{id:'h'}} user={{}} today="2026-12-16" startDay={1}
+      edit={{id:'x',amount:9000,categoryId:'food',date:'2026-12-16',method:'Cash'}} history={[1,2,3,4,5].map(i=>({id:`e${i}`,categoryId:'food',amount:500}))}/>);
+    expect(h).toContain('Unusual amount');expect(h).toContain('<button class="savebar">Save changes</button>');
+  });
+  it('shop shows list tabs and quick-add chips',()=>{
+    const h=html(<Shop hid="h" user={{}} period={{id:'2026-12-01',label:'2026-12'}} list={{id:'ess-2026-12-01'}} lists={[{id:'ess-2026-12-01',name:'m'},{id:'x-1',name:'Pharmacy'}]}
+      items={[]} template={[]} expMap={{}} sums={{}} cats={[]} methods={['Cash']} past={[{name:'Soap',qty:1,price:200}]}/>);
+    expect(h).toContain('Pharmacy');expect(h).toContain('+ New list');expect(h).toContain('+ Soap');
+  });
+  it('shows a suggested amount with 3 months of history',()=>{
+    expect(html(<InsightsView {...props} history={[{food:20000},{food:20000},{food:20000}]}/>)).toContain('Use Rs');
   });
 });

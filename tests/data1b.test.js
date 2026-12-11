@@ -42,7 +42,21 @@ describe('shopping tick creates exactly one expense',()=>{
   it('month list: one list document and items with template-based fixed ids',async()=>{
     await D.createMonthList('h',user,{id:'2026-12-01',label:'2026-12'},[{id:'a',name:'Rice',price:250,tag:'essentials'},{id:'b',name:'Tea',price:100,lastPrice:120}]);
     expect(find('households/h/lists/ess-2026-12-01')).toHaveLength(1);
-    expect(find('households/h/lists/ess-2026-12-01/items/t-a')[0].v).toMatchObject({done:false,planned:250});expect(find('households/h/lists/ess-2026-12-01/items/t-b')[0].v.planned).toBe(120);});
+    expect(find('households/h/lists/ess-2026-12-01/items/t-2026-12-01-a')[0].v).toMatchObject({done:false,planned:250});expect(find('households/h/lists/ess-2026-12-01/items/t-2026-12-01-b')[0].v.planned).toBe(120);});
+});
+describe('a template item can be ticked again next month',()=>{
+  it('each month gets its own item and expense id',async()=>{
+    const tpl=[{id:'a',name:'Rice',price:250}];
+    for(const id of ['2026-12-01','2027-01-01'])await D.createMonthList('h',user,{id,label:id},tpl);
+    const ids=all().filter(o=>o.path.includes('/items/')).map(o=>o.path.split('/').pop());
+    expect(new Set(ids).size).toBe(2);});
+});
+describe('prices are kept per unit',()=>{
+  it('a 5 kg tick stores the total on the expense and the unit price on the item and template',async()=>{
+    await D.tickItem('h',user,1,'l',{id:'r',name:'Rice',qty:5},null,{price:1100,method:'Cash',date:'2026-12-09',template:{id:'t'}});
+    expect(find('households/h/expenses/shop-r')[0].v.amount).toBe(1100);
+    expect(find('households/h/lists/l/items/r','update')[0].v).toMatchObject({actual:1100,lastPrice:220});
+    expect(find('households/h/templateItems/t','update')[0].v).toEqual({lastPrice:220,priceLog:[{date:'2026-12-09',price:220}]});});
 });
 describe('pawn renew',()=>{
   const pawn={id:'p1',shop:'City',ticket:'T9',item:'Chain',principal:100000,renewalDate:'2026-12-20'};

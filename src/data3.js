@@ -16,7 +16,7 @@ export function saveDebt(hid,user,src,v){
   const id=src?.id||`debt-${crypto.randomUUID().slice(0,8)}`,b=writeBatch(db);
   const already=paidOf({openingPaid:v.openingPaid,paid:src?.paid});
   if(v.total>0&&v.total<already)return Promise.reject(new Error(`The total cannot be less than what is already paid (${fmt(already)})`));
-  b.set(R(hid,'debts',id),{name:v.name,creditor:v.creditor||'',type:v.type,total:v.total||0,openingPaid:v.openingPaid||0,note:v.note||'',status:src?.status||'open',...(src?{}:{paid:0,startDate:v.startDate})},{merge:true});
+  b.set(R(hid,'debts',id),{name:v.name,creditor:v.creditor||'',type:v.type,total:v.total||0,openingPaid:v.openingPaid||0,monthly:v.monthly||0,note:v.note||'',status:src?.status||'open',...(src?{}:{paid:0,startDate:v.startDate})},{merge:true});
   const tot=(src?.total||0)!==(v.total||0);
   log(b,hid,user,{entity:'debt',entityId:id,action:src?'edit':'add',detail:src?`Edited debt "${v.name}"${tot?`; total ${src.total?fmt(src.total):'not set'} → ${v.total?fmt(v.total):'not set'}`:''}`:`Added debt "${v.name}"${v.total?` with total ${fmt(v.total)}`:''}${v.openingPaid?`, ${fmt(v.openingPaid)} paid before using the app`:''}`});
   return b.commit();

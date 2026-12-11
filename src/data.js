@@ -228,24 +228,31 @@ export function addOneOff(hid,user,period,v){
 export function createMonthList(hid,user,period,tpl){
   const lid=listIdFor(period.id),b=writeBatch(db);
   b.set(dref(hid,'lists',lid),{name:`Monthly essentials ${period.label}`,periodId:period.id,createdBy:user.uid,createdAt:serverTimestamp()});
-  itemsFromTemplate(tpl).forEach(it=>b.set(dref(hid,'lists',lid,'items',`t-${it.templateId}`),it));
+  // The period is part of the item id: the expense id is shop-<itemId>, so an id repeated next month would hit last month's expense.
+  itemsFromTemplate(tpl).forEach(it=>b.set(dref(hid,'lists',lid,'items',`t-${period.id}-${it.templateId}`),it));
   return b.commit();
 }
+// F-59: any number of extra lists (vegetables, pharmacy, ad hoc) beside the monthly one.
+export const newListId=pid=>`x-${pid}-${crypto.randomUUID().slice(0,8)}`;
+export const createList=(hid,user,period,id,name)=>setDoc(dref(hid,'lists',id),{name,periodId:period.id,createdBy:user.uid,createdAt:serverTimestamp()});
+export const newTemplateId=()=>`tpl-${crypto.randomUUID().slice(0,8)}`;
 export const saveItem=(hid,lid,id,v)=>setDoc(dref(hid,'lists',lid,'items',id||`i-${crypto.randomUUID().slice(0,8)}`),{...v,...(id?{}:{done:false,actual:0,removed:false,order:Date.now()})},{merge:true});
 export const removeItem=(hid,lid,id)=>updateDoc(dref(hid,'lists',lid,'items',id),{removed:true});
-export const saveTemplateItem=(hid,id,v)=>setDoc(dref(hid,'templateItems',id||`tpl-${crypto.randomUUID().slice(0,8)}`),v,{merge:true});
+export const saveTemplateItem=(hid,id,v)=>setDoc(dref(hid,'templateItems',id||newTemplateId()),v,{merge:true});
 export const removeTemplateItem=(hid,id)=>writeBatch(db).delete(dref(hid,'templateItems',id)).commit();
 // Tick = ask for the actual price, then ONE expense with a fixed id (shop-<item>) is created, or revived if the item was unticked before.
 // The expense rule (rev must go up by exactly 1) makes a second phone's simultaneous tick fail instead of double counting.
 export function tickItem(hid,user,startDay,lid,item,exp,{price,method,store,date,template}){
   const tag=TAGS[item.tag||'essentials'],p=periodFor(date,startDay),eid=itemExpenseId(item.id),b=writeBatch(db);
   const x={amount:price,categoryId:tag.categoryId,subId:tag.subId,date,periodId:p.id,note:item.name,merchant:store||item.store||'',method};
+  // `price` is the total paid; lastPrice and the price log are per unit, like the planned price (which is multiplied by qty).
+  const each=Math.round(price/(item.qty||1));
   let rev=0;
   if(exp){rev=(exp.rev||0)+1;b.update(dref(hid,'expenses',eid),{...x,deleted:false,deletedAt:null,deletedBy:null,rev});}
   else b.set(dref(hid,'expenses',eid),{...x,rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp(),shopItem:item.id,listId:lid});
   bump(b,hid,x,1);
-  b.update(dref(hid,'lists',lid,'items',item.id),{done:true,actual:price,store:x.merchant,lastPrice:price,doneBy:user.uid,doneAt:serverTimestamp()});
-  if(template)b.update(dref(hid,'templateItems',template.id),{lastPrice:price,priceLog:addPricePoint(template.priceLog||[],date,price).slice(-60)});
+  b.update(dref(hid,'lists',lid,'items',item.id),{done:true,actual:price,store:x.merchant,lastPrice:each,doneBy:user.uid,doneAt:serverTimestamp()});
+  if(template)b.update(dref(hid,'templateItems',template.id),{lastPrice:each,priceLog:addPricePoint(template.priceLog||[],date,each).slice(-60)});
   return b.commit();
 }
 export function untickItem(hid,user,lid,item,exp){

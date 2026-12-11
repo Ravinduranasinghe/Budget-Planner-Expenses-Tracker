@@ -42,14 +42,15 @@ export default function Debts({hid,user,startDay,today,debts,pawns,payments,meth
   </>;
 }
 function Edit({d,today,onSave,onClose}){
-  const [n,setN]=useState(d?.name||''),[c,setC]=useState(d?.creditor||''),[ty,setTy]=useState(d?.type||'open'),[t,setT]=useState(d?.total?String(d.total):''),[o,setO]=useState(d?.openingPaid?String(d.openingPaid):''),[nt,setNt]=useState(d?.note||'');
+  const [n,setN]=useState(d?.name||''),[c,setC]=useState(d?.creditor||''),[ty,setTy]=useState(d?.type||'open'),[t,setT]=useState(d?.total?String(d.total):''),[o,setO]=useState(d?.openingPaid?String(d.openingPaid):''),[nt,setNt]=useState(d?.note||''),[mo,setMo]=useState(d?.monthly?String(d.monthly):'');
   return <Sheet title={d?'Edit debt':'Add debt'} onClose={onClose}>
     <input placeholder="Name (for example Loan from uncle)" value={n} onChange={e=>setN(e.target.value)}/><input placeholder="Lender (optional)" value={c} onChange={e=>setC(e.target.value)}/>
     <select aria-label="Type" value={ty} onChange={e=>setTy(e.target.value)}>{DEBT_TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
     <label className="mu">Original total (optional, Rs.)<input inputMode="numeric" value={t} onChange={e=>setT(digits(e.target.value))}/></label>
     <label className="mu">Already paid before using the app (Rs.)<input inputMode="numeric" value={o} onChange={e=>setO(digits(e.target.value))}/></label>
+    <label className="mu">Usual monthly payment (optional, Rs.)<input inputMode="numeric" value={mo} onChange={e=>setMo(digits(e.target.value))}/></label>
     <input placeholder="Note (optional)" value={nt} onChange={e=>setNt(e.target.value)}/>
-    <button disabled={!n.trim()} onClick={()=>onSave({name:n.trim(),creditor:c.trim(),type:ty,total:whole(t),openingPaid:whole(o),note:nt,startDate:today})}>Save</button></Sheet>;
+    <button disabled={!n.trim()} onClick={()=>onSave({name:n.trim(),creditor:c.trim(),type:ty,total:whole(t),openingPaid:whole(o),monthly:whole(mo),note:nt,startDate:today})}>Save</button></Sheet>;
 }
 function Pay({kind,t,today,methods,accounts,onSave,onClose}){
   const [acc,setAcc]=useState('');
