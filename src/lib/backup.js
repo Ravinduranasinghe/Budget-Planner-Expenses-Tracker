@@ -43,6 +43,8 @@ export function csvFiles(d){
     'income.csv':toCsv(d.incomeReceipts||[],['date','amount','label',['source',r=>r.sourceId||'one-off'],['period',r=>r.periodId],['by',r=>r.byName],['deleted',r=>r.deleted?'yes':''],'id']),
     'categories.csv':toCsv(d.categories||[],['name','type','planned',['archived',r=>r.archived?'yes':''],'id']),
     'history.csv':toCsv(d.history||[],[['at',r=>ms(r.at)],'entity','action','detail','reason','by','id']),
+    // F-198 receipt index.
+    'receipts.csv':toCsv(d.receipts||[],['date','total','store',['category',r=>catName(r.categoryId)],['drive_file',r=>r.driveFileId||''],['expenses',r=>(r.expenseIds||[]).join(' ')],['removed',r=>r.removed?'yes':''],'id']),
     'pawns.csv':toCsv(d.pawns||[],['shop','ticket','item','principal','rate',['rate_period',r=>r.ratePeriod],['pawn_date',r=>r.pawnDate],['renewal_date',r=>r.renewalDate],'status','id']),
   };
 }

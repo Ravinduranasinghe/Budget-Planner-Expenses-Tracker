@@ -98,6 +98,8 @@ service cloud.firestore {
       match /billMonths/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
       // Phase 3g: document list (the files themselves are in Google Drive).
       match /documents/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
+      // Phase 5b: receipt records (the photos are in Google Drive). Removed ones are flagged, never deleted.
+      match /receipts/{id} { allow read, create, update: if isMember(hid); allow delete: if false; }
       // F-161 device list; F-163 per-user prefs live on users/{uid}
       match /devices/{id} { allow read, write: if isMember(hid); }
     }
