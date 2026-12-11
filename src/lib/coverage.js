@@ -3,7 +3,8 @@
 // Nothing here moves money. A budget line is covered by a recorded transfer (F-20: used(from)+=amount, used(to)-=amount);
 // a fund is covered by a fund draw on the Funds screen. This only shows the shortfall, what covered it, and what is proposed next.
 export const MISC_ID='misc';
-export const isBuffer=sb=>!sb?.archived&&/^buffer$/i.test(String(sb?.name||'').trim());
+// A buffer is a sub-line flagged as one on the Plan screen (F-16), or the seeded lines simply named "Buffer".
+export const isBuffer=sb=>!!sb&&!sb.archived&&(sb.buffer===true||/^buffer$/i.test(String(sb.name||'').trim()));
 const n=v=>Number(v)||0,pos=v=>Math.max(0,n(v));
 
 // Transfers into `catId` this period, net of money moved back out to the same line. [{fromId,amount,by,reason,at,count}]
@@ -27,9 +28,10 @@ export function coverSources({cats=[],sums={},subs={},funds={},targetIds=[]}={})
   if(misc)out.push({key:'misc',kind:'line',id:misc.id,label:misc.name,capacity:left(misc)});
   for(const c of spend){
     if(c.id===MISC_ID||targetIds.includes(c.id))continue;
-    for(const sb of c.subs||[]){if(!isBuffer(sb))continue;
-      // A buffer is part of its category's plan: it can give only what is unused in the buffer AND unused in the category.
-      out.push({key:`buffer:${c.id}`,kind:'line',id:c.id,label:`${c.name} buffer`,capacity:Math.min(pos(n(sb.planned)-n(subs[c.id]?.[sb.id])),left(c))});}
+    // A buffer is part of its category's plan: it can give only what is unused in its buffer line(s) AND unused in the category.
+    // Several buffer lines in one category count once, so the category's own room is never counted twice.
+    const bufs=(c.subs||[]).filter(isBuffer);
+    if(bufs.length)out.push({key:`buffer:${c.id}`,kind:'line',id:c.id,label:`${c.name} buffer`,capacity:Math.min(bufs.reduce((t,sb)=>t+pos(n(sb.planned)-n(subs[c.id]?.[sb.id])),0),left(c))});
   }
   out.push({key:'savings-general',kind:'fund',id:'savings',bucket:'s-gen',label:'Savings (General)',capacity:pos(funds.savings?.buckets?.['s-gen'])});
   out.push({key:'bike',kind:'fund',id:'bike',bucket:null,label:'Bike fund',capacity:pos(funds.bike?.balance)});

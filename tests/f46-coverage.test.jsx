@@ -32,7 +32,19 @@ describe('F-46 sources and order',()=>{
     const s=coverSources({cats,sums:sums({}),subs:{},funds:{savings:{balance:100,buckets:{}}},targetIds:[]});
     expect(s.filter(x=>x.kind==='fund').map(x=>x.capacity)).toEqual([0,0,0]);
   });
-  it('recognises a buffer sub-line by name only',()=>{expect(isBuffer({name:'Buffer'})).toBe(true);expect(isBuffer({name:' buffer '})).toBe(true);expect(isBuffer({name:'Buffer',archived:true})).toBe(false);expect(isBuffer({name:'Buffer stock'})).toBe(false);});
+  it('recognises a buffer sub-line by the Plan flag or by the seeded name',()=>{expect(isBuffer({name:'Buffer'})).toBe(true);expect(isBuffer({name:' buffer '})).toBe(true);expect(isBuffer({name:'Buffer',archived:true})).toBe(false);expect(isBuffer({name:'Buffer stock'})).toBe(false);
+    expect(isBuffer({name:'Rainy day',buffer:true})).toBe(true);expect(isBuffer({name:'Rainy day',buffer:true,archived:true})).toBe(false);expect(isBuffer({name:'Rainy day',buffer:false})).toBe(false);expect(isBuffer(undefined)).toBe(false);});
+  it('a sub-line flagged as a buffer on the Plan screen covers, whatever it is called',()=>{
+    const c2=cats.map(c=>c.id==='food'?{...c,subs:[{id:'f-x',name:'Spare',planned:2500,buffer:true},{id:'f-out',name:'Eating out',planned:0}]}:c);
+    const s=coverSources({cats:c2,sums:sums({food:1000}),subs:{food:{'f-x':400}},funds,targetIds:['transport']});
+    expect(s.find(x=>x.key==='buffer:food')).toMatchObject({label:'Food (eating out & snacks) buffer',capacity:2100});
+  });
+  it('several buffer lines in one category are added once and still limited by the category',()=>{
+    const c2=cats.map(c=>c.id==='food'?{...c,planned:3000,subs:[{id:'a',name:'Buffer',planned:2000},{id:'b',name:'Spare',planned:2000,buffer:true}]}:c);
+    const one=coverSources({cats:c2,sums:sums({food:0}),subs:{},funds,targetIds:[]}).filter(x=>x.key==='buffer:food');
+    expect(one).toHaveLength(1);expect(one[0].capacity).toBe(3000);
+    expect(coverSources({cats:c2,sums:sums({food:2500}),subs:{food:{a:500}},funds,targetIds:[]}).find(x=>x.key==='buffer:food').capacity).toBe(500);
+  });
 });
 
 describe('F-46 proposal',()=>{
