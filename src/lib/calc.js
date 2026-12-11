@@ -15,8 +15,8 @@ export function monthSummary(cats,used,left){
 
 export const active=c=>c.filter(x=>!x.archived);
 // F-15: itemised total vs not-yet-itemised remainder; `over` > 0 means sub-categories exceed the parent.
-export function itemised(cat){
-  const subs=(cat.subs||[]).filter(s=>!s.archived),sum=subs.reduce((s,x)=>s+(x.planned||0),0);
+export function itemised(cat,extra=[]){
+  const subs=[...(cat.subs||[]).filter(s=>!s.archived),...extra],sum=subs.reduce((s,x)=>s+(x.planned||0),0);
   return {sum,count:subs.length,remainder:Math.max(0,cat.planned-sum),over:Math.max(0,sum-cat.planned)};
 }
 

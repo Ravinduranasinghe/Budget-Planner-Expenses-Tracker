@@ -1,12 +1,12 @@
 import React,{useState} from 'react';
 import {addCategory,updateCategory,swapCategories,saveSubs} from '../data';
 import {mergeCategories,moveSubcategory} from '../data8';
-import {fmt} from '../lib/money';import {itemised,totalPlanned} from '../lib/calc';
+import {fmt} from '../lib/money';import {itemised,totalPlanned} from '../lib/calc';import {debtSubLines} from '../lib/debt';
 import {Sheet,Seg,fire,whole,digits} from './ui';
 const TYPES=[['spending','Spending'],['fixed','Fixed'],['debt','Debt'],['fund','Fund']];
 
 // F-13 add/rename/reorder/archive categories, F-14 sub-categories (amount, due day, note), F-15 itemised vs remainder, F-16 buffers.
-export default function Plan({hid,user,cats,allCats,income,pid}){
+export default function Plan({hid,user,cats,allCats,income,pid,debts=[]}){
   const [sheet,setSheet]=useState(null);
   const planned=totalPlanned(cats),un=income-planned,nextOrder=Math.max(-1,...allCats.map(c=>c.order||0))+1;
   const archived=allCats.filter(c=>c.archived);
@@ -14,12 +14,14 @@ export default function Plan({hid,user,cats,allCats,income,pid}){
     <div className="card"><div className="row"><span>Expected income</span><b>{fmt(income)}</b></div><div className="row"><span>Allocated</span><b>{fmt(planned)}</b></div>
       <div className="row"><span>Unallocated</span><b>{fmt(un)}</b></div>
       {un<0&&<div className="warnbox overbox">Allocated exceeds income by {fmt(-un)}</div>}</div>
-    {cats.map((c,i)=>{const it=itemised(c);return <div key={c.id} className="card">
+    {cats.map((c,i)=>{const dl=c.id==='debt'?debtSubLines(debts):[],it=itemised(c,dl);return <div key={c.id} className="card">
       <div className="row"><h2>{c.name} <span className="badge">{c.type}</span></h2><b>{fmt(c.planned)}</b></div>
       {c.note&&<p className="mu">{c.note}</p>}
       {(it.count>0||c.type==='fixed')&&<p className="mu">{it.count} sub-categor{it.count===1?'y':'ies'} · Itemised {fmt(it.sum)} · Not yet itemised {fmt(it.remainder)}</p>}
       {it.over>0&&<div className="warnbox">Sub-categories add up to {fmt(it.sum)}, which is {fmt(it.over)} more than {c.name}.
         {' '}<button className="sm" onClick={()=>fire(updateCategory(hid,user,c,{planned:it.sum},'Raised to cover sub-categories',pid))}>Raise {c.name} to {fmt(it.sum)}</button> or reduce another line.</div>}
+      {dl.map(d=><div key={d.id} className="sub"><div className="row"><span>{d.name} <span className="badge">debt</span></span><b>{fmt(d.planned)}</b></div>
+        <div className="mu">{d.note?d.note+' · ':''}{d.planned>0?'Monthly amount comes from the debt':'No monthly amount set'} (change it in More › Debts)</div></div>)}
       {(c.subs||[]).filter(s=>!s.archived).map(s=><div key={s.id} className="sub"><div className="row"><span>{s.name}{s.buffer&&<> <span className="badge">buffer</span></>}</span><b>{fmt(s.planned||0)}</b></div>
         <div className="mu">{s.dueDay?`Due day ${s.dueDay}`:''}{s.dueDay&&s.note?' · ':''}{s.note||''}</div>
         <span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>setSheet({t:'sub',c,s})}>Edit</button>

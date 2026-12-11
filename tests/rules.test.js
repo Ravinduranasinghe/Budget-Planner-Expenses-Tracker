@@ -90,3 +90,31 @@ describe('Phase 2 rules (F-61, F-76, F-133, F-172, F-176)',()=>{
     const m=doc(A(),'households/h1/accountMoves/m1');await assertSucceeds(setDoc(m,{amount:5}));await assertFails(updateDoc(m,{amount:6}));await assertFails(deleteDoc(m));});
 });
 
+
+describe('Phase 3 and 5b rules (debts, bills, documents, receipts)',()=>{
+  const A=()=>env.authenticatedContext('a').firestore(),Z=()=>env.authenticatedContext('z').firestore(),U=()=>env.unauthenticatedContext().firestore();
+  const P=p=>'households/h1/'+p;
+  it('debts: members create and update; non-members and anonymous cannot read or write; never hard-deleted',async()=>{
+    const d=doc(A(),P('debts/d1'));await assertSucceeds(setDoc(d,{name:'Loan',total:1000}));await assertSucceeds(updateDoc(d,{total:900}));await assertSucceeds(getDoc(d));
+    await assertFails(deleteDoc(d));
+    for(const db of [Z(),U()]){await assertFails(getDoc(doc(db,P('debts/d1'))));await assertFails(updateDoc(doc(db,P('debts/d1')),{total:1}));await assertFails(setDoc(doc(db,P('debts/d2')),{total:5}));}});
+  it('debt payments: must be signed by the writer and positive',async()=>{
+    await assertSucceeds(setDoc(doc(A(),P('debtPayments/p1')),{by:'a',amount:100,voided:false}));
+    await assertFails(setDoc(doc(A(),P('debtPayments/p2')),{by:'b',amount:100,voided:false}));
+    await assertFails(setDoc(doc(A(),P('debtPayments/p3')),{by:'a',amount:0,voided:false}));
+    await assertFails(setDoc(doc(A(),P('debtPayments/p4')),{by:'a',amount:-5,voided:false}));
+    await assertFails(setDoc(doc(Z(),P('debtPayments/p5')),{by:'z',amount:5,voided:false}));await assertFails(getDoc(doc(Z(),P('debtPayments/p1'))));});
+  it('debt payments: the only allowed change is voiding, the amount stays, a voided payment cannot be changed again, no hard delete',async()=>{
+    const p=doc(A(),P('debtPayments/p1'));await assertSucceeds(setDoc(p,{by:'a',amount:100,voided:false}));
+    await assertFails(updateDoc(p,{amount:200}));                       // edit amount only
+    await assertFails(updateDoc(p,{voided:true,amount:200}));           // void and change amount together
+    await assertFails(deleteDoc(p));
+    await assertSucceeds(updateDoc(p,{voided:true,voidReason:'typo'}));
+    await assertFails(updateDoc(p,{voided:false}));                     // cannot un-void
+    await assertFails(updateDoc(p,{voidReason:'changed'}));             // voided is final
+    await assertFails(updateDoc(doc(Z(),P('debtPayments/p1')),{voided:true}));});
+  it('bills, billMonths, documents and receipts: members only, never hard-deleted',async()=>{
+    for(const c of ['bills/b1','billMonths/b1_2026-12','documents/doc1','receipts/r1']){
+      const r=doc(A(),P(c));await assertSucceeds(setDoc(r,{x:1}));await assertSucceeds(updateDoc(r,{x:2}));await assertSucceeds(getDoc(r));await assertFails(deleteDoc(r));
+      await assertFails(setDoc(doc(Z(),P(c)),{x:3}));await assertFails(getDoc(doc(Z(),P(c))));await assertFails(getDoc(doc(U(),P(c))));}});
+});
