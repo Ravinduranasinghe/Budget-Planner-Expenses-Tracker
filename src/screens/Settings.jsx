@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
-import {setStartDay,hasExpenses,revokeDevice,saveMethods,loadLedger,applyRebuild} from '../data';
-import {rebuild,diffSummaries} from '../lib/calc';
+import {setStartDay,hasExpenses,revokeDevice,saveMethods,loadLedger,applyRebuild,saveThresholds} from '../data';
+import {rebuild,diffSummaries,thresholdsOf,validThresholds,DEFAULT_THRESHOLDS} from '../lib/calc';
 import {fmt} from '../lib/money';
 import {getTheme,setTheme} from '../lib/theme';
 import {getPrivacy,setPrivacy} from '../lib/privacy';
@@ -9,7 +9,7 @@ import {Seg,fire,digits} from './ui';
 const ago=t=>{const m=t?.toDate?Math.round((Date.now()-t.toDate())/60000):null;return m==null?'just now':m<2?'just now':m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} d ago`;};
 
 export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSignOut}){
-  const [newM,setNewM]=useState(''),[chk,setChk]=useState(null),[theme,setT]=useState(getTheme),[locked,setLocked]=useState(hasPin()),[locks,setLocks]=useState(null),[free,setFree]=useState(null),[priv,setPriv]=useState(getPrivacy);
+  const [thr,setThr]=useState(()=>thresholdsOf(H)),[thrMsg,setThrMsg]=useState(''),[newM,setNewM]=useState(''),[chk,setChk]=useState(null),[theme,setT]=useState(getTheme),[locked,setLocked]=useState(hasPin()),[locks,setLocks]=useState(null),[free,setFree]=useState(null),[priv,setPriv]=useState(getPrivacy);
   useEffect(()=>{hasExpenses(hid).then(x=>setFree(!x)).catch(()=>setFree(false));},[hid]);
   const live=devices.filter(d=>!d.revoked).sort((a,b)=>(b.lastActive?.toMillis?.()||0)-(a.lastActive?.toMillis?.()||0));
   return <>
@@ -20,6 +20,15 @@ export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSig
       <p className="mu">Periods run from day {H.startDay||1} to the day before the next one, in Sri Lanka time (UTC+5:30). Example: salary on the 25th gives the 25th to the 24th.</p>
       <select aria-label="Period start day" disabled={!free} value={H.startDay||1} onChange={e=>fire(setStartDay(hid,user,+e.target.value))}>{Array.from({length:28},(_,i)=><option key={i+1} value={i+1}>Starts on day {i+1}</option>)}</select>
       {free===false&&<p className="mu">Locked because entries already exist. Close the latest period under More › Month close; the change is offered there once the next period can start without overlapping.</p>}</div>
+    <div className="card"><h2>Status colours</h2>
+      <p className="mu">A category turns amber and red at these shares of its budget. The alert is when the Alerts list warns you (default 80%). Both phones use the same values.</p>
+      {[['warn','Amber from'],['over','Red from'],['alert','Alert at']].map(([k,l])=><label key={k} className="row" style={{marginTop:8}}><span>{l} (%)</span>
+        <input aria-label={l} inputMode="numeric" style={{width:90}} value={thr[k]} onChange={e=>{setThr({...thr,[k]:digits(e.target.value)===''?'':+digits(e.target.value)});setThrMsg('');}}/></label>)}
+      {thrMsg&&<p className="mu" role="status">{thrMsg}</p>}
+      <div className="row" style={{marginTop:8,gap:8}}>
+        <button disabled={!!validThresholds(thr)} onClick={()=>fire(saveThresholds(hid,user,thr).then(()=>setThrMsg('Saved.')).catch(e=>setThrMsg(e.message)))}>Save</button>
+        <button className="ghost" onClick={()=>{setThr({...DEFAULT_THRESHOLDS});setThrMsg('');}}>Use defaults</button></div>
+      {validThresholds(thr)&&<p className="mu">{validThresholds(thr)}</p>}</div>
     <div className="card"><h2>Payment methods</h2><p className="mu">Used on every expense and in filters. Removing one keeps it on old entries.</p>
       {methods.map(m=><div key={m} className="row" style={{marginTop:8}}><span>{m}</span>
         <button className="ghost sm" disabled={methods.length<2} onClick={()=>confirm(`Remove "${m}" from the list?`)&&fire(saveMethods(hid,user,methods.filter(x=>x!==m),`Removed payment method "${m}"`))}>Remove</button></div>)}
