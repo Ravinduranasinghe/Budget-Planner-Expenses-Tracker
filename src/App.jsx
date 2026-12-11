@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
 import {collection,doc,onSnapshot,query,orderBy,limit,where,startAfter,getDocs,waitForPendingWrites} from 'firebase/firestore';import {entryState,syncSummary,onSyncFailure,reportFailure,isWriteFailure} from './lib/sync';
 import {auth,db,provider} from './firebase';
-import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,setSetupStep} from './data';import SchemaGate from './screens/SchemaGate';import CoverageNote from './screens/Coverage';import {overspendCoverage} from './lib/coverage';
+import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,setSetupStep} from './data';import SchemaGate from './screens/SchemaGate';import {restoreState,RESTORE_DAYS} from './lib/restore';import CoverageNote from './screens/Coverage';import {overspendCoverage} from './lib/coverage';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
 import {debtSubLines} from './lib/debt';
 import History from './screens/History';import {mergeHistory,historyCursor} from './lib/history';import SetupScreen,{SetupCard} from './screens/Setup';import {setupRows} from './lib/setup';import {tagCounts} from './lib/tags';import {status,thresholdsOf,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
@@ -264,10 +264,10 @@ function Home({user,hh,onSignOut,onSwitched}){
       {x.billKey?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this bill payment?')&&undoBillPayment(hh.id,user,x).catch(e=>fail(e))}>Undo bill payment</button>)
       :x.reserve?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this set-aside?')&&undoSetAside(hh.id,user,x).catch(e=>fail(e))}>Undo set-aside</button>)
       :isFundLinked(x)?(x.fundId&&!x.deleted?<span style={{display:'flex',gap:6}}><button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.)');const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>fail(e));}}>Refund</button><button className="ghost sm" onClick={()=>{const r=prompt('Why reverse this draw? The money goes back to the fund.');if(r)reverseDraw(hh.id,user,x,r).catch(e=>fail(e));}}>Reverse draw</button></span>:x.contribution&&!x.deleted?<button className="ghost sm" onClick={()=>setView('funds')}>Undo in Funds</button>:x.debtPayment&&!x.deleted?<button className="ghost sm" onClick={()=>setView('debts')}>Void in Debts</button>:null)
-      :x.deleted?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x).catch(e=>fail(e))}>Restore</button>
+      :x.deleted?(()=>{const rs=restoreState(x);return rs.can?<button className="ghost sm" onClick={()=>restoreExpense(hh.id,user,x).catch(e=>fail(e))}>Restore{rs.until?` (${rs.daysLeft} d left)`:''}</button>:<span className="mu">Restore window ended</span>;})()
         :<span style={{display:'flex',gap:6}}>{!x.refunded&&<button className="ghost sm" onClick={()=>setModal({t:'edit',x})}>Edit</button>}
           <button className="ghost sm" onClick={()=>{const a=prompt('Refund amount (Rs.), up to '+(x.amount-(x.refunded||0)));const n=Math.round(+a);if(!(n>0))return;const r=prompt('Reason');refundExpense(hh.id,user,x,{amount:n,date:today,reason:r||''}).catch(e=>fail(e));}}>Refund</button>
-          <button className="ghost sm" onClick={()=>confirm('Delete this expense? You can restore it for 30 days.')&&deleteExpense(hh.id,user,x).catch(e=>fail(e))}>Delete</button></span>}
+          <button className="ghost sm" onClick={()=>confirm(`Delete this expense? You can restore it for ${RESTORE_DAYS} days.`)&&deleteExpense(hh.id,user,x).catch(e=>fail(e))}>Delete</button></span>}
     </div>)}
     <div className="card"><h2>Invite your wife</h2>
       {invite?<><p style={{wordBreak:'break-all'}}><b>{invite}</b></p>

@@ -4,7 +4,7 @@ import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
 import {fmt} from './lib/money';
 import {totalPlanned,validThresholds} from './lib/calc';import {parseTags} from './lib/tags';import {reportFailure} from './lib/sync';
-import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
+import {restoreState} from './lib/restore';import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
 import {ser,revive,SCHEMA} from './lib/backup';import {migrateLive} from './lib/migrate';import {addPricePoint} from './phase5/insights';
 const hh=id=>doc(db,'households',id);
 
@@ -97,6 +97,7 @@ export function deleteExpense(hid,user,x,reason=''){
   return b.commit();
 }
 export function restoreExpense(hid,user,x){
+  const st=restoreState(x);if(!st.can)return Promise.reject(new Error(st.reason)); // F-171: 30-day window
   const b=writeBatch(db);
   b.update(doc(db,'households',hid,'expenses',x.id),{deleted:false,deletedAt:null,deletedBy:null,rev:(x.rev||0)+1});
   bump(b,hid,{...x,amount:x.amount-(x.refunded||0)},1);acctBump(b,hid,x.accountId,-(x.amount-(x.refunded||0)));
