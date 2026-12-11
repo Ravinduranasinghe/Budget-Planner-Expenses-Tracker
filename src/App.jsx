@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
 import {collection,doc,onSnapshot,query,orderBy,limit,where,startAfter,getDocs,waitForPendingWrites} from 'firebase/firestore';import {entryState,syncSummary,onSyncFailure,reportFailure,isWriteFailure} from './lib/sync';
 import {auth,db,provider} from './firebase';
-import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,setSetupStep} from './data';import SchemaGate from './screens/SchemaGate';
+import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,setSetupStep} from './data';import SchemaGate from './screens/SchemaGate';import CoverageNote from './screens/Coverage';import {overspendCoverage} from './lib/coverage';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
 import {debtSubLines} from './lib/debt';
 import History from './screens/History';import {mergeHistory,historyCursor} from './lib/history';import SetupScreen,{SetupCard} from './screens/Setup';import {setupRows} from './lib/setup';import {tagCounts} from './lib/tags';import {status,thresholdsOf,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
@@ -37,7 +37,7 @@ const TAB={vault:'more',calendar:'more',bills:'more',debts:'more',funds:'more',a
 
 function Home({user,hh,onSignOut,onSwitched}){
   const [allCats,setCats]=useState([]),[sums,setSums]=useState({}),[subs,setSubs]=useState({}),[exps,setExps]=useState([]),[usersRaw,setUsersRaw]=useState({}),[presets,setPresets]=useState([]),[log,setLog]=useState([]),[devices,setDevices]=useState([]),[sources,setSources]=useState([]),[receipts,setReceipts]=useState([]),[tpl,setTpl]=useState([]),[pawns,setPawns]=useState([]),[lists,setLists]=useState([]),[itemsByList,setItemsByList]=useState({}),[listId,setListId]=useState(null),[past,setPast]=useState([]),[prevSums,setPrevSums]=useState([]),[expHistory,setExpHistory]=useState([]),[scans,setScans]=useState([]),[oneScan,setOneScan]=useState(null),[revealed,setRevealed]=useState(false),[households,setHouseholds]=useState([]);
-  const [debts,setDebts]=useState([]),[debtPays,setDebtPays]=useState([]),[funds,setFunds]=useState({}),[contribs,setContribs]=useState([]),[ledgers,setLedgers]=useState({}),[accounts,setAccounts]=useState([]),[recs,setRecs]=useState([]);
+  const [debts,setDebts]=useState([]),[debtPays,setDebtPays]=useState([]),[funds,setFunds]=useState({}),[transfers,setTransfers]=useState([]),[contribs,setContribs]=useState([]),[ledgers,setLedgers]=useState({}),[accounts,setAccounts]=useState([]),[recs,setRecs]=useState([]);
   const [bills,setBills]=useState([]),[billMonths,setBillMonths]=useState({});
   const [vault,setVault]=useState([]);
   const [H,setH]=useState(hh),[hReady,setHReady]=useState(false),[period,setPeriod]=useState(undefined);
@@ -80,6 +80,7 @@ function Home({user,hh,onSignOut,onSwitched}){
       onSnapshot(query(collection(db,...base,'billMonths'),where('month','>=',oldestMonth(todayColombo()))),s=>setBillMonths(Object.fromEntries(s.docs.map(d=>[d.id,d.data()])))),
       onSnapshot(collection(db,...base,'documents'),s=>setVault(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'funds'),s=>setFunds(Object.fromEntries(s.docs.map(d=>[d.id,d.data()])))),
+      onSnapshot(query(collection(db,...base,'transfers'),where('periodId','==',p.id)),s=>setTransfers(s.docs.map(d=>({id:d.id,...d.data()}))),e=>console.error('transfers',e)),
       onSnapshot(query(collection(db,...base,'contributions'),where('periodId','==',p.id)),s=>setContribs(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(collection(db,...base,'accounts'),s=>setAccounts(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(query(collection(db,...base,'lists'),where('periodId','==',p.id)),s=>setLists(s.docs.map(d=>({id:d.id,...d.data()})))),
@@ -152,6 +153,7 @@ function Home({user,hh,onSignOut,onSwitched}){
   const sinkNotes=useMemo(()=>sinkingReminders(funds,today),[funds,today]);
   const notes=useMemo(()=>buildNotes({cats,sums,planned,income,log,me:user.uid,names:users,prefs:me.prefs,lastSeen:me.lastSeen,setupOpen,pending,fmt,status,thresholds:thresholdsOf(H),pawns:soon,lastVerifiedBackup:H.lastVerifiedBackup,backupError:H.lastBackupError,late:inc.late,bills:billDue,docs:expiring(vault,today),goals:[...goalNotes,...insightNotes,...runOut],sinking:sinkNotes}),[runOut,insightNotes,vault,billDue,cats,sums,planned,income,log,users,me.prefs,me.lastSeen,setupOpen,H.thresholds,pending,soon,H.lastVerifiedBackup,H.lastBackupError,inc,goalNotes,sinkNotes]);
   const alerts=unreadCount(notes);
+  const cover=useMemo(()=>Object.fromEntries(overspendCoverage({cats,sums,subs,funds,transfers}).map(r=>[r.id,r])),[cats,sums,subs,funds,transfers]);
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);
   const online=typeof navigator==='undefined'||navigator.onLine!==false;
@@ -248,6 +250,7 @@ function Home({user,hh,onSignOut,onSwitched}){
       {(it.sum>0||c.type==='fixed')&&<p className="mu">Itemised {money(it.sum)} · Not yet itemised {money(it.remainder)}{it.over>0&&<b style={{color:'var(--over)'}}> · sub-categories exceed {c.name} by {money(it.over)}</b>}</p>}
       {c.id==='debt'&&debtSubLines(debts).map(d=>{const su=subs[c.id]?.[d.id]||0;return <div key={d.id} className="row mu" style={{paddingLeft:10}}><span>{d.name}</span><span>{money(su)}{d.planned>0?` / ${money(d.planned)}`:''}</span></div>;})}
       {c.subs?.filter(sb=>!sb.archived).map(sb=>{const su=subs[c.id]?.[sb.id]||0;return <div key={sb.id} className="row mu" style={{paddingLeft:10}}><span>{sb.name}{sb.dueDay?` (due ${sb.dueDay})`:''}</span><span>{money(su)}{sb.planned>0?` / ${money(sb.planned)}`:''}</span></div>;})}
+      <CoverageNote row={cover[c.id]} money={money} names={users} nameOf={name} onMove={x=>setModal({t:'move',...x})} onFunds={()=>setView('funds')}/>
       <button className="ghost sm" onClick={()=>{const v=prompt('New planned amount (Rs.)',c.planned);if(v===null)return;const n=Math.round(+v);if(!(n>=0))return;const r=prompt('Reason for change');if(!r)return;setPlanned(hh.id,user,c,n,r,p.id);}}>Adjust</button>
     </div>;})}
     <div className="row"><h2>Expenses this period</h2></div>
@@ -275,13 +278,13 @@ function Home({user,hh,onSignOut,onSwitched}){
     {undo&&<div className="card" style={{position:'fixed',left:12,right:12,bottom:80,maxWidth:616,margin:'auto'}}><div className="row"><span>Saved {money(undo.amount)}</span><button className="sm" onClick={()=>doUndo(undo)}>Undo</button></div></div>}
     <button className="fab" onClick={()=>setModal({t:'add'})}>+ Add</button>
     {(modal?.t==='add'||modal?.t==='edit')&&<Add accounts={accounts.filter(a=>!a.archived)} cats={cats} presets={presets} methods={methods} recent={recent} expenses={exps} history={expHistory} unusual={unusualSettings(H)} onScan={()=>{setModal(null);setView('scan');}} changed={changed} hh={hh} user={user} today={today} startDay={startDay} edit={modal.x} onSaved={onSaved} onClose={()=>setModal(null)}/>}
-    {modal?.t==='move'&&<Move cats={cats} hh={hh} user={user} pid={p.id} onClose={()=>setModal(null)}/>}
+    {modal?.t==='move'&&<Move cats={cats} hh={hh} user={user} pid={p.id} pre={modal} onClose={()=>setModal(null)}/>}
     {modal?.t==='open'&&<Opening hid={hh.id} user={user} cats={cats} p={p} today={today} onClose={()=>setModal(null)}/>}
   </main>;
 }
 
-function Move({cats,hh,user,pid,onClose}){
-  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[amt,setAmt]=useState(''),[why,setWhy]=useState(''),[err,setErr]=useState('');
+function Move({cats,hh,user,pid,pre={},onClose}){
+  const [from,setFrom]=useState(pre.from||''),[to,setTo]=useState(pre.to||''),[amt,setAmt]=useState(pre.amt?String(pre.amt):''),[why,setWhy]=useState(''),[err,setErr]=useState('');
   const ok=from&&to&&from!==to&&+amt>0&&why.trim();
   const go=async()=>{if(!navigator.onLine)return setErr('Needs a connection.');try{await transferBudget(hh.id,user,pid,from,to,Math.round(+amt),why.trim());onClose();}catch(e){if(isWriteFailure(e))reportFailure(globalThis.crypto?.randomUUID?.()||`move-${Date.now()}`,e);setErr(e.message);}};
   const Sel=({v,set,ph})=><select value={v} onChange={e=>set(e.target.value)}><option value="">{ph}</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>;
