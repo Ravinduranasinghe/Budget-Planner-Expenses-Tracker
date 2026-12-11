@@ -4,7 +4,7 @@ import {rebuild,diffSummaries} from '../lib/calc';
 import {fmt} from '../lib/money';
 import {getTheme,setTheme} from '../lib/theme';
 import {getPrivacy,setPrivacy} from '../lib/privacy';
-import {hasPin,setPin,clearPin,validPin,checkPin} from '../lib/pin';
+import {hasPin,setPin,clearPin,validPin,checkPin} from '../lib/pin';import {biometricSupported,hasBiometric,enableBiometric,clearBiometric} from '../lib/biometric';
 import {Seg,fire,digits} from './ui';
 const ago=t=>{const m=t?.toDate?Math.round((Date.now()-t.toDate())/60000):null;return m==null?'just now':m<2?'just now':m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} d ago`;};
 
@@ -34,7 +34,8 @@ export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSig
     <div className="card"><h2>App lock</h2><p className="mu">A PIN asks for itself when you open the app or come back after a minute away. It is stored only on this phone.</p>
       {!locked&&<button onClick={()=>setLocks('set')}>Set a PIN</button>}
       {locked&&<div style={{display:'flex',gap:6}}><button className="ghost" onClick={()=>setLocks('change')}>Change PIN</button><button className="ghost" onClick={()=>setLocks('remove')}>Remove PIN</button></div>}
-      {locks&&<PinForm mode={locks} onDone={()=>{setLocks(null);setLocked(hasPin());}}/>}</div>
+      {locks&&<PinForm mode={locks} onDone={()=>{setLocks(null);setLocked(hasPin());}}/>}
+      {locked&&!locks&&<BioRow/>}</div>
     <div className="card"><h2>Signed-in devices</h2>
       {live.map(d=><div key={d.id} className="row" style={{marginTop:8}}><span>{d.name}{d.id===dev.id&&<> <span className="badge">this phone</span></>}<br/><span className="mu">Last active {ago(d.lastActive)}</span></span>
         {d.id!==dev.id&&<button className="ghost sm" onClick={()=>confirm(`Sign out ${d.name}?`)&&fire(revokeDevice(hid,d.id))}>Sign out</button>}</div>)}
@@ -43,6 +44,20 @@ export default function Settings({hid,user,H,devices,dev,methods,p,catName,onSig
   </>;
 }
 
+// F-04: fingerprint unlock. Needs the PIN to switch on; the PIN always still works.
+function BioRow(){
+  const [ok,setOk]=useState(null),[on,setOn]=useState(hasBiometric()),[ask,setAsk]=useState(false),[pin,setP]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+  useEffect(()=>{biometricSupported().then(setOk);},[]);
+  if(ok===null)return null;
+  if(!ok)return <p className="mu">Fingerprint unlock is not available on this phone or browser. The PIN still works.</p>;
+  const turnOn=async()=>{setMsg('');setBusy(true);try{if(!(await checkPin(pin)))throw new Error('PIN is wrong');await enableBiometric();setOn(true);setAsk(false);setP('');}catch(e){setMsg(e.name==='NotAllowedError'?'Cancelled. Fingerprint unlock was not turned on.':e.message);}setBusy(false);};
+  return <div style={{marginTop:10}}><div className="row"><span>Fingerprint unlock {on&&<span className="badge">on</span>}</span>
+    {on?<button className="ghost sm" onClick={()=>{clearBiometric();setOn(false);}}>Turn off</button>:<button className="ghost sm" onClick={()=>setAsk(true)}>Turn on</button>}</div>
+    <p className="mu">Uses this phone's own fingerprint or face unlock. Any fingerprint saved on the phone will open the app, so keep the PIN private. Nothing is sent anywhere.</p>
+    {ask&&!on&&<div><input type="password" inputMode="numeric" autoComplete="off" maxLength={6} aria-label="Current PIN" placeholder="Enter your PIN to confirm" value={pin} onChange={e=>setP(e.target.value.replace(/\D/g,''))}/>
+      <button disabled={busy||pin.length<4} onClick={turnOn}>{busy?'Waiting…':'Turn on fingerprint unlock'}</button></div>}
+    <p className="mu" role="status">{msg}</p></div>;
+}
 function PinForm({mode,onDone}){
   const [cur,setCur]=useState(''),[a,setA]=useState(''),[b,setB]=useState(''),[err,setErr]=useState('');
   const needCur=mode!=='set',needNew=mode!=='remove';
