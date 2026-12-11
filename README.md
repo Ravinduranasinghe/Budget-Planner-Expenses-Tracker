@@ -2,7 +2,7 @@
 Built from *Master Requirements v2.6* (kept at `docs/requirements-v2.6.docx`, the source of truth).
 Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code), GitHub Pages.
 
-**Progress so far (2026-12-11):** Phases 0 to 6 are built (Sinhala interface skipped by decision). **458 app tests pass**, the **34 Firestore rules tests pass** and the production build succeeds. Still open for sign-off: the two-phone acceptance runs, scanning real bills (I.29) and trying voice entry, shortcuts and sharing on a phone.
+**Progress so far (2026-12-11):** Phases 0 to 6 are built (Sinhala interface skipped by decision). **684 app tests pass**, the **34 Firestore rules tests pass** and the production build succeeds. Still open for sign-off: the two-phone acceptance runs, scanning real bills (I.29) and trying voice entry, shortcuts and sharing on a phone.
 
 ## Status (progress log)
 | Date | Phase | Done | Notes |
@@ -126,7 +126,7 @@ Notes: the app cannot run in the background on the free plan, so it asks (banner
 - **Net worth** counts tracked account balances once. Fund balances and the pawn renewal reserve are shown as allocations inside that money and are not added again. Debt balances without a total are excluded and counted as unknown. Lease finance charges/fees and goal estimates are listed separately.
 - **Free cash** on Reports is tracked money minus fund allocations, unpaid bills due this period and Pending contributions (6.1). The Accounts screen still shows the simpler tracked-minus-allocated figure.
 - **60-day forecast** places expected income on each source's expected day, unpaid bills on their due date (overdue items today), lease instalments on schedule and pawn renewal interest on the renewal date. It does not move money or create entries. Debt repayments without a due date, sinking-fund transfers, one-off income and pawn principal redemption are not scheduled.
-- **Goal estimate rises** in the yearly summary are supported when `funds/{id}.estimates` (or `estimateHistory`) exists. The goals screen that records those estimates is not built yet, so this line reads "Not recorded yet" for existing data.
+- **Goal estimate rises** in the yearly summary are supported when `funds/{id}.estimates` (or `estimateHistory`) exists. The goals screen records them (Save estimate writes `funds/{id}.estimates`, see `data5.js`), so this line reads "Not recorded yet" only until the first estimate is saved.
 
 ## Phase 1b design notes
 - **Income:** expected income is the sum of active sources; until a source exists the plan uses Rs. 152,000. Marking a source received uses a fixed id per source and period, so it cannot duplicate.
