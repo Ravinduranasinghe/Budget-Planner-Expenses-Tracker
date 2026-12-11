@@ -85,7 +85,7 @@ describe('F-198 CSV and zip export',()=>{
   it('quotes cells and neutralises spreadsheet formulas but keeps negative numbers',()=>{expect(cell('a,b')).toBe('"a,b"');expect(cell('say "hi"')).toBe('"say ""hi"""');expect(cell('=1+1')).toBe("'=1+1");expect(cell('@x')).toBe("'@x");expect(cell(-5)).toBe('-5');expect(cell(null)).toBe('');});
   it('expense CSV has readable headers and names',()=>{
     const f=csvFiles({categories:[{id:'c',name:'Food',subs:[{id:'s',name:'Snacks'}]}],expenses:[{id:'e',amount:5,categoryId:'c',subId:'s',date:'2026-12-01',method:'Cash',paidByName:'Me',note:'=x',deleted:true}]});
-    const lines=f['expenses.csv'].trim().split('\r\n');expect(lines[0]).toBe('date,amount,category,sub_category,method,paid_by,note,merchant,deleted,opening,period,id');expect(lines[1]).toBe("2026-12-01,5,Food,Snacks,Cash,Me,'=x,,yes,,,e");});
+    const lines=f['expenses.csv'].trim().split('\r\n');expect(lines[0]).toBe('date,amount,category,sub_category,method,paid_by,note,merchant,tags,deleted,opening,period,id');expect(lines[1]).toBe("2026-12-01,5,Food,Snacks,Cash,Me,'=x,,,yes,,,e");});
   it('zip is a valid archive: central directory, sizes and CRCs check out and contents read back byte for byte',()=>{
     const files=[{name:'a.json',data:'{"é":1}'},{name:'dir/b.csv',data:'x,y\r\n1,2\r\n'}],z=makeZip(files),v=new DataView(z.buffer,z.byteOffset,z.byteLength),dec=new TextDecoder();
     const eocd=z.length-22;expect(v.getUint32(eocd,true)).toBe(0x06054b50);expect(v.getUint16(eocd+10,true)).toBe(files.length);

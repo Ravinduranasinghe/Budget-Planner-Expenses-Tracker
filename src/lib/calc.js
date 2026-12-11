@@ -57,7 +57,7 @@ export function findDuplicate(list,e){
 }
 // F-36 (date, category, person, method, amount range; tags and funding source arrive with Phase 2).
 export const filterExpenses=(list,f)=>list.filter(x=>(!f.cat||x.categoryId===f.cat)&&(!f.method||x.method===f.method)&&(!f.by||x.paidBy===f.by)
-  &&(!f.from||x.date>=f.from)&&(!f.to||x.date<=f.to)&&(!f.min||x.amount>=+f.min)&&(!f.max||x.amount<=+f.max));
+  &&(!f.from||x.date>=f.from)&&(!f.to||x.date<=f.to)&&(!f.min||x.amount>=+f.min)&&(!f.max||x.amount<=+f.max)&&(!f.tag||(x.tags||[]).includes(f.tag)));
 export const hasFilter=f=>Object.values(f).some(Boolean);
 // F-32: last-used categories, newest first (entries still waiting for a server time count as newest).
 export function recentCategories(list,n=4){

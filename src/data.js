@@ -3,7 +3,7 @@ import {db} from './firebase';
 import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
 import {fmt} from './lib/money';
-import {totalPlanned,validThresholds} from './lib/calc';
+import {totalPlanned,validThresholds} from './lib/calc';import {parseTags} from './lib/tags';import {reportFailure} from './lib/sync';
 import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
 import {ser,revive} from './lib/backup';import {addPricePoint} from './phase5/insights';
 const hh=id=>doc(db,'households',id);
@@ -64,18 +64,18 @@ function bump(b,hid,x,sign){ // F-189 summary doc, incl. per-sub-category totals
 export function addExpense(hid,user,startDay,e,batch){
   const id=e.id,p=periodFor(e.date,startDay),b=batch||writeBatch(db);
   const x={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',merchant:e.merchant||'',method:e.method};
-  b.set(doc(db,'households',hid,'expenses',id),{...x,accountId:e.accountId||null,...(e.receiptId?{receiptId:e.receiptId}:{}),rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
-  bump(b,hid,x,1);acctBump(b,hid,e.accountId,-x.amount);if(!batch)b.commit().catch(e=>console.error('addExpense',e));return {id,rev:0,...x};
+  b.set(doc(db,'households',hid,'expenses',id),{...x,accountId:e.accountId||null,...(parseTags(e.tags).length?{tags:parseTags(e.tags)}:{}),...(e.receiptId?{receiptId:e.receiptId}:{}),rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
+  bump(b,hid,x,1);acctBump(b,hid,e.accountId,-x.amount);if(!batch)b.commit().catch(er=>{console.error('addExpense',er);reportFailure(id,er,()=>addExpense(hid,user,startDay,e));});return {id,rev:0,...x,...(parseTags(e.tags).length?{tags:parseTags(e.tags)}:{})};
 }
 // F-171: edit keeps old values in append-only history; summaries move with the entry (also across periods).
 export function editExpense(hid,user,startDay,old,e,reason=''){
   const p=periodFor(e.date,startDay),b=writeBatch(db);
   const nx={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',method:e.method},na=e.accountId||null;
-  b.update(doc(db,'households',hid,'expenses',old.id),{...nx,accountId:na,rev:(old.rev||0)+1});
+  b.update(doc(db,'households',hid,'expenses',old.id),{...nx,accountId:na,tags:parseTags(e.tags),rev:(old.rev||0)+1});
   bump(b,hid,old,-1);bump(b,hid,nx,1);
   if((old.accountId||null)!==na||old.amount!==nx.amount){acctBump(b,hid,old.accountId,old.amount);acctBump(b,hid,na,-nx.amount);}
-  const pick=o=>({amount:o.amount,categoryId:o.categoryId,subId:o.subId||null,date:o.date,note:o.note||'',method:o.method});
-  b.set(hist(hid),{entity:'expense',entityId:old.id,action:'edit',old:pick(old),new:pick(nx),by:user.uid,at:serverTimestamp(),reason});
+  const pick=o=>({amount:o.amount,categoryId:o.categoryId,subId:o.subId||null,date:o.date,note:o.note||'',method:o.method,tags:o.tags||[]});
+  b.set(hist(hid),{entity:'expense',entityId:old.id,action:'edit',old:pick(old),new:pick({...nx,tags:parseTags(e.tags)}),by:user.uid,at:serverTimestamp(),reason});
   return b.commit();
 }
 // F-20: move budget between categories; needs a connection (F-91). Used(from)+=amt, Used(to)-=amt per 6.1.

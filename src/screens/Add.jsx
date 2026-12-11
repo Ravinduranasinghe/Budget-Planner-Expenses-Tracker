@@ -3,12 +3,12 @@ import {addExpense,editExpense,savePreset} from '../data';
 import {fmt} from '../lib/money';import {findDuplicate} from '../lib/calc';
 import {conflictMsg} from './ui';
 import {unusualExpense,categoryHistory} from '../phase5/insights';
-import {parseQuickEntry} from '../phase6/entry';
+import {parseQuickEntry} from '../phase6/entry';import {parseTags,tagsText,tagCounts,MAX_TAGS} from '../lib/tags';
 const KEYS=['1','2','3','4','5','6','7','8','9','0','00','⌫'];
 
 // F-32: big keypad, presets and recent categories; F-173: duplicate warning; F-181: stale-copy guard.
 export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh,user,today,startDay,edit,changed,onSaved,onClose,history=[],unusual,onScan}){
-  const [amt,setAmt]=useState(edit?String(edit.amount):''),[cat,setCat]=useState(edit?.categoryId||''),[sub,setSub]=useState(edit?.subId||''),[date,setDate]=useState(edit?.date||today),[note,setNote]=useState(edit?.note||''),[method,setMethod]=useState(edit?.method||methods[0]),[acc,setAcc]=useState(edit?.accountId||'');
+  const [amt,setAmt]=useState(edit?String(edit.amount):''),[cat,setCat]=useState(edit?.categoryId||''),[sub,setSub]=useState(edit?.subId||''),[date,setDate]=useState(edit?.date||today),[note,setNote]=useState(edit?.note||''),[method,setMethod]=useState(edit?.method||methods[0]),[acc,setAcc]=useState(edit?.accountId||''),[tagText,setTagText]=useState(tagsText(edit?.tags));
   const c=cats.find(x=>x.id===cat),ok=+amt>0&&cat&&!changed;
   // F-194: a note only; saving is never blocked.
   const odd=cat?unusualExpense({amount:+amt,history:categoryHistory(history,cat,edit?.id),settings:unusual}):null;
@@ -18,7 +18,7 @@ export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh
     window.addEventListener('keydown',f);return()=>window.removeEventListener('keydown',f);
   },[]);
   const save=()=>{
-    const e={amount:Math.round(+amt),categoryId:cat,subId:sub,date,note,method,accountId:acc||null};
+    const e={amount:Math.round(+amt),categoryId:cat,subId:sub,date,note,method,accountId:acc||null,tags:parseTags(tagText)};
     if(edit){editExpense(hh.id,user,startDay,edit,e,'edited').catch(er=>alert(conflictMsg(er)));onClose();return;}
     const dup=findDuplicate(expenses,e);
     if(dup&&!confirm(`This looks like a duplicate: ${fmt(dup.amount)} on ${dup.date}${dup.note?` (${dup.note})`:''}, ${dup.method}. Save it anyway?`))return;
@@ -50,6 +50,9 @@ export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh
     {c?.subs?.some(s=>!s.archived)&&<div className="chips">{c.subs.filter(s=>!s.archived).map(s=><button key={s.id} className={sub===s.id?'on':''} onClick={()=>setSub(s.id)}>{s.name}</button>)}</div>}
     <input type="date" aria-label="Date" value={date} onChange={e=>setDate(e.target.value)}/>
     <input placeholder="Merchant or note" value={note} onChange={e=>setNote(e.target.value)}/>
+    <input aria-label="Tags" placeholder={`Tags (optional, up to ${MAX_TAGS}, e.g. school, trip)`} value={tagText} onChange={e=>setTagText(e.target.value)}/>
+    {(()=>{const cur=parseTags(tagText),sug=tagCounts(expenses).filter(t=>!cur.includes(t.tag)).slice(0,6);
+      return sug.length>0&&cur.length<MAX_TAGS&&<div className="chips" aria-label="Tags in use">{sug.map(t=><button key={t.tag} type="button" onClick={()=>setTagText(tagsText([...cur,t.tag]))}>#{t.tag}</button>)}</div>;})()}
     <select aria-label="Payment method" value={method} onChange={e=>setMethod(e.target.value)}>{[...methods,...(edit&&!methods.includes(edit.method)?[edit.method]:[])].map(m=><option key={m}>{m}</option>)}</select>
     {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Account (optional)</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}
     {!edit&&<button className="ghost" disabled={!ok} onClick={()=>{const n=prompt('Preset name (e.g. Bus fare)');if(n)savePreset(hh.id,{name:n,amount:Math.round(+amt),categoryId:cat,subId:sub||null,method}).catch(er=>alert(er.message));}}>Save as preset</button>}

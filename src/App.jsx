@@ -1,11 +1,11 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
-import {collection,doc,onSnapshot,query,orderBy,limit,where} from 'firebase/firestore';
+import {collection,doc,onSnapshot,query,orderBy,limit,where,waitForPendingWrites} from 'firebase/firestore';import {entryState,syncSummary,onSyncFailure} from './lib/sync';
 import {auth,db,provider} from './firebase';
 import {createHousehold,createInvite,joinHousehold,findHousehold,findHouseholds,addExpense,editExpense,deleteExpense,restoreExpense,setPlanned,transferBudget,savePreset,startPeriod,savePrefs,markSeen,touchDevice,skipSetup} from './data';
 import {fmt} from './lib/money';import {periodFor,daysLeft,todayColombo} from './lib/period';
 import {debtSubLines} from './lib/debt';
-import History from './screens/History';import {status,thresholdsOf,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
+import History from './screens/History';import {tagCounts} from './lib/tags';import {status,thresholdsOf,monthSummary,totalPlanned,active,itemised,filterExpenses,recentCategories} from './lib/calc';import {METHODS,INCOME_EXPECTED} from './lib/seed';
 import {incomeSummary} from './lib/income';import {dueSoon} from './lib/pawn';import {listIdFor} from './lib/shop';import {isOlderThan} from './lib/backup';
 import {buildNotes,unreadCount} from './lib/notify';import {deviceInfo,resetDevice} from './lib/device';import {hasPin,clearPin} from './lib/pin';
 import {isLiveLease,nextDue,leaseDue} from './lib/bike';import {diffDays,addDays} from './lib/dates';import {occurrences,needsAction,oldestMonth} from './lib/bills';import Bills from './screens/Bills';import Calendar from './screens/Calendar';import Vault from './screens/Vault';import {expiring} from './lib/vault';import {undoBillPayment,undoSetAside} from './data3';import {refundExpense,reverseDraw} from './data2';import {contributionRows,pendingTotal,isFundLinked,FUNDED,FUND_IDS} from './lib/funds';import Debts from './screens/Debts';import Funds from './screens/Funds';import Accounts from './screens/Accounts';import Split from './screens/Split';import Reports from './screens/Reports';import {goalReminders} from './phase4/goals';import {sinkingReminders} from './phase4/sinking';import {healthIssues,buildDigest,weekKey} from './phase4/health';import Health from './screens/Health';import Insights from './screens/Insights';import {saveInsightSettings} from './data9';import {checkIn,checkinNote,unusualNotes,unusualSettings} from './phase5/insights';import {loadExpenseHistory,loadPeriodSums,loadPastItems} from './data9';import {shiftPeriodId} from './phase4/reports';import Scan from './screens/Scan';import Import from './screens/Import';import {getPrivacy,moneyFor} from './lib/privacy';import {dueItems,dueNote} from './phase6/shopping';import Receipts,{Attach} from './screens/Receipts';import DigestCard from './screens/Digest';import Period from './screens/Period';
@@ -42,6 +42,11 @@ function Home({user,hh,onSignOut,onSwitched}){
   const [vault,setVault]=useState([]);
   const [H,setH]=useState(hh),[hReady,setHReady]=useState(false),[period,setPeriod]=useState(undefined);
   const [modal,setModal]=useState(null),[f,setF]=useState(EMPTY),[view,setView]=useState('home'),[invite,setInvite]=useState(hh.inviteCode||''),[pending,setPending]=useState(false),[undo,setUndo]=useState(null),[q,setQ]=useState('');
+  // F-180: when this phone last heard from the server, writes the server refused, and when each entry first showed as waiting.
+  const [lastSyncAt,setLastSync]=useState(()=>{try{return +localStorage.getItem('last-sync-'+hh.id)||null}catch{return null}}),[failed,setFailed]=useState([]),[tick,setTick]=useState(0),[chk,setChk]=useState(''),since=useRef({});
+  const markSynced=()=>{const t=Date.now();setLastSync(t);try{localStorage.setItem('last-sync-'+hh.id,String(t))}catch{}};
+  useEffect(()=>{const bump=()=>setTick(t=>t+1),iv=setInterval(bump,30000);window.addEventListener('online',bump);window.addEventListener('offline',bump);
+    const off=onSyncFailure(f=>setFailed(l=>[...l.filter(x=>x.id!==f.id),f]));return()=>{clearInterval(iv);window.removeEventListener('online',bump);window.removeEventListener('offline',bump);off();};},[]);
   const startDay=H.startDay||1,today=todayColombo(),p=useMemo(()=>periodFor(today,startDay),[today,startDay]);
   const week=weekKey(today);
   const [digestHidden,setDigestHidden]=useState(()=>{try{return localStorage.getItem(`digest-week-${hh.id}`)===week}catch{return false}});
@@ -54,8 +59,12 @@ function Home({user,hh,onSignOut,onSwitched}){
       onSnapshot(doc(db,...base),s=>{if(s.exists())setH({id:s.id,...s.data()});setHReady(true);}),
       onSnapshot(doc(db,...base,'periods',p.id),s=>setPeriod(s.exists()?s.data():null)),
       onSnapshot(query(collection(db,...base,'categories'),orderBy('order')),s=>setCats(s.docs.map(d=>({id:d.id,...d.data()})))),
-      onSnapshot(collection(db,...base,'periods',p.id,'summaries'),s=>{setSums(Object.fromEntries(s.docs.map(d=>[d.id,d.data().used||0])));setSubs(Object.fromEntries(s.docs.map(d=>[d.id,d.data().subs||{}])));setPending(s.metadata.hasPendingWrites);}),
-      onSnapshot(query(collection(db,...base,'expenses'),where('periodId','==',p.id),orderBy('date','desc'),limit(100)),s=>setExps(s.docs.map(d=>({id:d.id,pending:d.metadata.hasPendingWrites,...d.data()})))),
+      onSnapshot(collection(db,...base,'periods',p.id,'summaries'),{includeMetadataChanges:true},s=>{setSums(Object.fromEntries(s.docs.map(d=>[d.id,d.data().used||0])));setSubs(Object.fromEntries(s.docs.map(d=>[d.id,d.data().subs||{}])));setPending(s.metadata.hasPendingWrites);}),
+      onSnapshot(query(collection(db,...base,'expenses'),where('periodId','==',p.id),orderBy('date','desc'),limit(100)),{includeMetadataChanges:true},s=>{
+        const now=Date.now(),seen=since.current,live=new Set();
+        setExps(s.docs.map(d=>{const pend=d.metadata.hasPendingWrites;if(pend){live.add(d.id);if(seen[d.id]==null)seen[d.id]=now;}return {id:d.id,pending:pend,...d.data()};}));
+        for(const k of Object.keys(seen))if(!live.has(k))delete seen[k];
+        if(!s.metadata.hasPendingWrites&&!s.metadata.fromCache)markSynced();}),
       onSnapshot(collection(db,...base,'users'),s=>setUsersRaw(Object.fromEntries(s.docs.map(d=>[d.id,d.data()])))),
       onSnapshot(collection(db,...base,'presets'),s=>setPresets(s.docs.map(d=>({id:d.id,...d.data()})))),
       onSnapshot(query(collection(db,...base,'history'),orderBy('at','desc'),limit(50)),s=>setLog(s.docs.map(d=>({id:d.id,...d.data()})))),
@@ -139,6 +148,10 @@ function Home({user,hh,onSignOut,onSwitched}){
   const name=id=>id===FUNDED?'Paid from a fund':allCats.find(c=>c.id===id)?.name||id;
   const contribRows=useMemo(()=>contributionRows(cats,contribs,p.id,{bike:leaseDue(debts)}).filter(r=>FUND_IDS.includes(r.fundId)),[cats,contribs,p.id,debts]),pendC=pendingTotal(contribRows);
   const online=typeof navigator==='undefined'||navigator.onLine!==false;
+  const sync=useMemo(()=>syncSummary({rows:[...exps,...(pending&&!exps.some(e=>e.pending)?[{id:'_summary',pending:true}]:[])],failed,online,lastSyncAt,since:since.current}),[exps,pending,failed,online,lastSyncAt,tick]);
+  const retryFailed=()=>{const list=failed;setFailed([]);list.forEach(f=>f.retry&&f.retry());},
+    checkSync=async()=>{setChk('Checking…');const ok=await Promise.race([waitForPendingWrites(db).then(()=>true,()=>false),new Promise(r=>setTimeout(()=>r(false),8000))]);
+      if(ok){markSynced();since.current={};setChk('');setTick(t=>t+1);}else setChk('Still waiting. Check your connection and keep the app open; it will finish by itself.');};
   const health=useMemo(()=>healthIssues({cats,period,today,bills:billDue,contributions:contribRows,funds,accounts,recs,H,pending,online}),[cats,period,today,billDue,contribRows,funds,accounts,recs,H,pending,online]);
   const billSoon=useMemo(()=>occurrences(bills,billMonths,today,addDays(today,14).slice(0,7)).filter(r=>r.days>=0&&r.days<=14&&r.left>0&&r.state!=='paid'&&r.state!=='skipped'),[bills,billMonths,today]);
   const digest=useMemo(()=>buildDigest({period,cats,sums,dueRows:billSoon,pending,online,lastBackupError:H.lastBackupError,lastVerifiedBackup:H.lastVerifiedBackup,today}),[period,cats,sums,billSoon,pending,online,H.lastBackupError,H.lastVerifiedBackup,today]);
@@ -186,7 +199,10 @@ function Home({user,hh,onSignOut,onSwitched}){
   return <main>
     {head}
     {privacy&&<button className="ghost sm" onClick={()=>setRevealed(r=>!r)}>{hidden?'Show amounts':'Hide amounts'}</button>}
-    <p className="mu">{p.start} → {p.end} · {left} days left · {pending?'Saved on this device, syncing…':'Synced'}</p>
+    <p className="mu">{p.start} → {p.end} · {left} days left · <span role="status" aria-label="Sync status">{sync.text}</span></p>
+    {sync.state!=='synced'&&<p className="mu" style={{marginTop:-8}}>{sync.detail}</p>}
+    {sync.action&&<div className="warnbox overbox" role="alert"><b>Needs attention</b><p className="mu">{sync.text}.{failed[0]?` ${failed[0].message}`:''}</p>
+      <div className="row" style={{gap:8}}>{sync.action==='retry'?<><button className="ghost sm" onClick={retryFailed}>Try again</button><button className="ghost sm" onClick={()=>setFailed([])}>Dismiss</button></>:<button className="ghost sm" onClick={checkSync}>Check now</button>}</div>{chk&&<p className="mu">{chk}</p>}</div>}
     {period&&!digestHidden&&<DigestCard money={money} digest={digest} onGo={setView} onHide={hideDigest}/>}
     {soon.map(x=><div key={x.p.id} className={`warnbox ${x.state==='overdue'?'overbox':''}`} role="alert"><b>{x.state==='overdue'?`Pawn loan OVERDUE by ${-x.days} day${x.days===-1?'':'s'}`:x.days===0?'Pawn renewal is TODAY':`Pawn renewal in ${x.days} day${x.days===1?'':'s'}`}</b>: {x.p.item||x.p.ticket} at {x.p.shop||'pawn shop'}, {x.p.renewalDate}. <button className="ghost sm" onClick={()=>setView('pawn')}>Open</button></div>)}
     {debts.filter(d=>isLiveLease(d)&&nextDue(d)&&diffDays(nextDue(d),today)<=7).map(d=><div key={d.id} className={`warnbox ${nextDue(d)<today?'overbox':''}`} role="alert">Lease instalment {money(d.instalment)} {nextDue(d)<today?'was':'is'} due {nextDue(d)}. <button className="ghost sm" onClick={()=>setView('debts')}>Open</button></div>)}
@@ -215,10 +231,11 @@ function Home({user,hh,onSignOut,onSwitched}){
     </div>;})}
     <div className="row"><h2>Expenses this period</h2></div>
     <input placeholder="Search note, category, method, amount" value={q} onChange={e=>setQ(e.target.value)}/>
-    <Filters f={f} setF={setF} cats={allCats} methods={methods} users={users} shown={shown.length} total={exps.length}/>
+    <Filters f={f} setF={setF} cats={allCats} methods={methods} users={users} shown={shown.length} total={exps.length} tags={tagCounts(exps)}/>
     {shown.map(x=><div key={x.id} className="card" style={{opacity:x.deleted?.5:1}}>
-      <div className="row"><b>{money(x.amount)}{x.opening&&<> <span className="badge">opening</span></>}{x.fundId&&<> <span className="badge">from {name(x.fundId)}{x.tag?` · ${x.tag}`:''}</span></>}{x.contribution&&<> <span className="badge">contribution</span></>}{x.refunded>0&&<> <span className="badge">refunded {money(x.refunded)}</span></>}{x.splitGroup&&<> <span className="badge">split</span></>}</b><span className="mu">{x.date}{x.pending?' · Saved on this device':''}</span></div>
+      <div className="row"><b>{money(x.amount)}{x.opening&&<> <span className="badge">opening</span></>}{x.fundId&&<> <span className="badge">from {name(x.fundId)}{x.tag?` · ${x.tag}`:''}</span></>}{x.contribution&&<> <span className="badge">contribution</span></>}{x.refunded>0&&<> <span className="badge">refunded {money(x.refunded)}</span></>}{x.splitGroup&&<> <span className="badge">split</span></>}{(x.tags||[]).map(t=><React.Fragment key={t}> <span className="badge">#{t}</span></React.Fragment>)}</b><span className="mu">{x.date}{x.pending?' · Saved on this device':''}</span></div>
       <div className="mu">{name(x.categoryId)}{x.subId?` › ${subName(x.categoryId,x.subId)}`:''} · {x.method} · {x.paidByName||'—'}{x.note?` · ${x.note}`:''}</div>
+      {(()=>{const st=entryState(x,{online,since:since.current[x.id]});return <div className="mu" data-sync={st.key} style={{fontSize:'.75rem'}}>{st.key==='synced'?'✓ ':''}{st.label}</div>;})()}
       {x.receiptId?<button className="ghost sm" onClick={()=>{setOneScan(x.receiptId);setView('receipts');}}>Receipt</button>:!x.deleted&&!x.opening&&<Attach hid={hh.id} user={user} expense={x}/>}
       {x.billKey?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this bill payment?')&&undoBillPayment(hh.id,user,x).catch(e=>alert(e.message))}>Undo bill payment</button>)
       :x.reserve?(!x.deleted&&<button className="ghost sm" onClick={()=>confirm('Undo this set-aside?')&&undoSetAside(hh.id,user,x).catch(e=>alert(e.message))}>Undo set-aside</button>)
