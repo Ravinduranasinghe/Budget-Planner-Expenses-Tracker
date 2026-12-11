@@ -118,3 +118,21 @@ describe('Phase 3 and 5b rules (debts, bills, documents, receipts)',()=>{
       const r=doc(A(),P(c));await assertSucceeds(setDoc(r,{x:1}));await assertSucceeds(updateDoc(r,{x:2}));await assertSucceeds(getDoc(r));await assertFails(deleteDoc(r));
       await assertFails(setDoc(doc(Z(),P(c)),{x:3}));await assertFails(getDoc(doc(Z(),P(c))));await assertFails(getDoc(doc(U(),P(c))));}});
 });
+
+describe('requirement-named rules (F-02, F-05, F-160, F-170, F-186)',()=>{
+  const db=uid=>env.authenticatedContext(uid).firestore();
+  it('F-02/F-160 the second user joins once; a used or revoked code is refused',async()=>{
+    await assertFails(join('b','rev'));await assertSucceeds(join('b','good'));await assertFails(join('c','good'));});
+  it('F-160 only a member can revoke a code before use',async()=>{
+    await assertFails(updateDoc(doc(db('z'),'invites/h1_good'),{revoked:true}));
+    await assertSucceeds(updateDoc(doc(db('a'),'invites/h1_good'),{revoked:true}));await assertFails(join('b','good'));});
+  it('F-05 the joiner has the same access as the creator; a stranger has none',async()=>{
+    await join('b','good');
+    for(const uid of ['a','b']){await assertSucceeds(setDoc(doc(db(uid),`households/h1/categories/${uid}`),{planned:1}));await assertSucceeds(updateDoc(doc(db(uid),'households/h1'),{name:uid}));}
+    await assertFails(getDoc(doc(db('z'),'households/h1/categories/a')));});
+  it('F-170 resubmitting the same transaction id cannot create it twice',async()=>{
+    const e=doc(db('a'),'households/h1/expenses/tx1');await assertSucceeds(setDoc(e,{amount:5,rev:0}));await assertFails(setDoc(e,{amount:5,rev:0}));});
+  it('F-186 neither member can edit or delete a history entry',async()=>{
+    await join('b','good');await assertSucceeds(setDoc(doc(db('a'),'households/h1/history/k'),{by:'a'}));
+    for(const uid of ['a','b']){await assertFails(updateDoc(doc(db(uid),'households/h1/history/k'),{reason:'x'}));await assertFails(deleteDoc(doc(db(uid),'households/h1/history/k')));}});
+});
