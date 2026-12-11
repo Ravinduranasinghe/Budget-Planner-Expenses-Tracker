@@ -2,7 +2,7 @@
 Built from *Master Requirements v2.6* (kept at `docs/requirements-v2.6.docx`, the source of truth).
 Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code), GitHub Pages.
 
-**Progress so far (2026-12-11):** Phases 0 to 6 are built (Sinhala interface skipped by decision). **390 tests pass** and the production build succeeds. Still open for sign-off: `npm run test:rules` on a machine with Java, the two-phone acceptance runs, scanning real bills (I.29) and trying voice entry, shortcuts and sharing on a phone.
+**Progress so far (2026-12-11):** Phases 0 to 6 are built (Sinhala interface skipped by decision). **458 app tests pass**, the **34 Firestore rules tests pass** and the production build succeeds. Still open for sign-off: the two-phone acceptance runs, scanning real bills (I.29) and trying voice entry, shortcuts and sharing on a phone.
 
 ## Status (progress log)
 | Date | Phase | Done | Notes |
@@ -43,14 +43,15 @@ Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code),
 | 2026-12-11 | audit patches | F-41 (editable amber/red thresholds), F-43 (alerts at an editable point, default 80%), F-73 (history filters by person, type, fund, date + CSV export), F-33 (tags on expenses, tag filter, CSV column), F-180 (per-entry Saved on this device / Syncing / Synced / Needs attention, last sync time, Try again / Check now) | 430 tests pass. No rules changes, no new collections. Thresholds live in `households/{id}.thresholds`; tags are a `tags` array on the expense (shopping and fund draws keep their single `tag`). |
 | 2026-12-11 | F-71 | F-71 (repay a draw into its fund, in part or in full: a ledger entry plus a `repaid` total on the draw; refunds and reversals account for it; draws tied to materials, sinking items or leases are excluded) | 445 tests pass. No rule changes. Needs a manual check on a phone. |
 | 2026-12-11 | audit follow-up | Closed the gaps left by the first audit patch: F-41 compares the real share before rounding, so 74.9% stays green and 99.9% stays amber; F-73 loads older history a page at a time ("Load older", `startAfter`, merged by id) instead of only the newest 50; F-71 adds an explicit "to repay" mark on a draw and a month-close step that suggests paying marked draws back from the net leftover; F-152 turns setup into a full checklist where every step can be skipped/resumed (dashboard card, Alerts reminder, `households/{id}.setup`); F-180 reports refused edits, deletes/restores, fund/account/debt/bill/document writes to the sync banner with retry, not only new expenses; F-43 explains in Alerts that reminders are checked on open and points to the calendar (.ics) export | 458 tests pass (28 new). No rules changes, no new collections. Funds still need the existing `toRepay` field; older draws without it count as "to repay". |
+| 2026-12-11 | rules tests run | Ran the full Firestore rules suite against `firestore.rules` with the emulator (Temurin 21, Firestore emulator v1.19.8): household access, member-list protection, invites, append-only history/ledger/renewals/backups, the `rev` guard, and the Phase 1b/2/3/5b collections | **34 rules tests pass.** No code or rule changes. This closes the release-blocking I.4/I.22 check; only the two-phone acceptance runs remain. |
 
-**Still open for sign-off (1a and 1b):** the two-phone acceptance run (section 13.1) and `npm run test:rules` on a machine with Java. Filters cover the loaded period only (quota-safe); tag and funding-source filters come with Phase 2. Duplicate warning checks the loaded period too.
+**Still open for sign-off (1a and 1b):** the two-phone acceptance run (section 13.1). Filters cover the loaded period only (quota-safe); tag and funding-source filters come with Phase 2. Duplicate warning checks the loaded period too.
 
-**Run first on your machine:** `npm run test:rules` (needs Java). It has never run; it is the release-blocking I.4/I.22 check.
+**Rules tests:** `npm run test:rules` needs Java + the Firebase emulator. On 2026-12-11 the whole suite ran against `firestore.rules` and **34 tests passed**; this covers I.4/I.22.
 
-**Phase 3 features are built.** Left for sign-off: two-phone run of Phase 3 acceptance checks; rules tests for `debts`, `debtPayments`, `bills`, `billMonths`, `documents` are not written; `npm run test:rules` has never run. F-110 gap closed: open debts now appear under Debt repayment (see patch notes below).
+**Phase 3 features are built.** Left for sign-off: two-phone run of Phase 3 acceptance checks. Rules tests for `debts`, `debtPayments`, `bills`, `billMonths`, `documents` are written and pass in the full rules run. F-110 gap closed: open debts now appear under Debt repayment (see patch notes below).
 
-**Phase 4 features are built.** 4a (pure calculators), 4b (Reports: monthly comparison, yearly summary, net worth, 60-day cash flow), 4c (Funds and goals: dated estimates, price log, price-gap alert, emergency target, savings projection), 4d (Housing phases and materials, sinking-fund items), 4e (month close, checklist, leftovers, reopen/restate and the start-day change), 4f (merge categories, move a sub-category), 4g (household health check, weekly digest) and 4h (CSV/PDF monthly report) are built. Still open for sign-off: the Phase 4 two-phone run and `npm run test:rules`. No rule changes in 4a to 4h.
+**Phase 4 features are built.** 4a (pure calculators), 4b (Reports: monthly comparison, yearly summary, net worth, 60-day cash flow), 4c (Funds and goals: dated estimates, price log, price-gap alert, emergency target, savings projection), 4d (Housing phases and materials, sinking-fund items), 4e (month close, checklist, leftovers, reopen/restate and the start-day change), 4f (merge categories, move a sub-category), 4g (household health check, weekly digest) and 4h (CSV/PDF monthly report) are built. Still open for sign-off: the Phase 4 two-phone run. No rule changes in 4a to 4h.
 
 ## Decisions and known gaps (read before building on this)
 - **Invite code is lifetime. Final decision (2026-12-11), do not change.** This deliberately departs from F-02/F-160 (7-day expiry, editable). The household is only the two owners, who share the code directly; the rules still enforce single use, revocation and a two-member limit, so a lifetime code adds no practical risk. Do not add a 7-day expiry or an expiry setting unless the owner asks.
@@ -71,7 +72,7 @@ Stack: React + Vite PWA, Firebase Auth + Firestore (Spark plan, no server code),
 3. `npx firebase deploy --only firestore:rules` (rules in `firestore.rules`).
 4. Add authorised domain `<username>.github.io` in Firebase Auth settings.
 5. GitHub repo → Settings → Pages → Source: GitHub Actions; add the 4 `VITE_FIREBASE_*` repo secrets.
-Tests: `npm test` (logic + screen render smoke tests), `npm run test:rules` (security rules, needs Java + emulator).
+Tests: `npm test` (458 logic and screen render tests) and `npm run test:rules` (34 Firestore rules tests; needs Java + emulator). Both pass.
 
 ## Continuing in another AI tool
 Paste requirements v2.6 + this repo + the table above, then use Prompt H from section 17.
@@ -127,6 +128,7 @@ Notes: the app cannot run in the background on the free plan, so it asks (banner
 - **Shopping tick:** the expense id is `shop-<itemId>`; unticking soft-deletes it and re-ticking revives it. The expense `rev` rule makes a simultaneous tick from the other phone fail instead of double counting. The tick only reads the loaded period; re-ticking an item from an earlier period needs a connection.
 - **Pawn renew:** the renewal id is `<pawnId>_<old renewal date>` and the rules refuse updates, so two phones cannot renew the same date twice. Interest estimate uses the 6.1 formula and can be overwritten. "Also record as expense" books it to Debt repayment; untick it if you track that elsewhere.
 - **Reminders limit:** the .ics file is a snapshot. After a renewal, download it again and import it; events keep the same UID so they update.
+- **Alerts on the free plan (F-43):** budgets, bills, pawn renewals and documents are checked each time the app opens. The free plan cannot run in the background, so nothing is pushed while the app is closed. The Alerts screen says this; Calendar > Download calendar file (.ics) sets phone alarms for the dates that matter.
 - **Phase 3 still to do for pawns:** payoff projection, reserve (F-118), redeem payment allocation (F-114, F-119).
 - **Restore:** history entries are re-stamped with the restoring user in `by`; the original author is kept in `origBy`.
 - **Not in this version:** automatic background backup, 30-day purge of deleted entries.
@@ -138,4 +140,4 @@ Notes: the app cannot run in the background on the free plan, so it asks (banner
 - **Refunds** raise `refunded` on the original, reduce the category (count unchanged) and are never income. Delete of a partly refunded expense reverses only the net.
 - **Backup/restore** include funds + ledger, contributions, accounts, account moves, reconciliations and refunds. Restore re-stamps `by` (rules require it) and keeps the original in `origBy`.
 - **Not in Phase 2 (deliberately):** income linked to an account, "Funded from" on any ordinary expense (only draws and contributions are fund-linked), draw repayment (F-71), emergency target (F-78), sinking-fund items (F-79), goal estimates and Housing phases (Phase 4), partial-payment screens for bills and debts (`applyPayment` is ready; Phase 3 uses it). Editing a refunded expense is blocked; delete and re-enter instead.
-- **Sign-off still needs you:** the two-phone run for Phase 2 (contribute on one phone, draw on the other, both balances match), and `npm run test:rules` on a machine with Java.
+- **Sign-off still needs you:** the two-phone run for Phase 2 (contribute on one phone, draw on the other, both balances match). The rules suite now passes (34 tests); see the status notes above.
