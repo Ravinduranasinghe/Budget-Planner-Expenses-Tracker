@@ -39,7 +39,7 @@ const ms=t=>t&&t._t?new Date(t._t).toISOString():'';
 export function csvFiles(d){
   const cat=Object.fromEntries((d.categories||[]).map(c=>[c.id,c])),catName=id=>cat[id]?.name||id,subName=(cid,sid)=>cat[cid]?.subs?.find(s=>s.id===sid)?.name||d.debts?.find(x=>x.id===sid)?.name||d.pawns?.find(x=>x.id===sid)?.item||sid||'';
   return {
-    'expenses.csv':toCsv(d.expenses||[],['date','amount',['category',r=>catName(r.categoryId)],['sub_category',r=>subName(r.categoryId,r.subId)],'method',['paid_by',r=>r.paidByName],'note','merchant',['deleted',r=>r.deleted?'yes':''],['opening',r=>r.opening?'yes':''],['period',r=>r.periodId],'id']),
+    'expenses.csv':toCsv(d.expenses||[],['date','amount',['category',r=>catName(r.categoryId)],['sub_category',r=>subName(r.categoryId,r.subId)],'method',['paid_by',r=>r.paidByName],'note','merchant',['tags',r=>(r.tags||[]).join(' ')],['deleted',r=>r.deleted?'yes':''],['opening',r=>r.opening?'yes':''],['period',r=>r.periodId],'id']),
     'income.csv':toCsv(d.incomeReceipts||[],['date','amount','label',['source',r=>r.sourceId||'one-off'],['period',r=>r.periodId],['by',r=>r.byName],['deleted',r=>r.deleted?'yes':''],'id']),
     'categories.csv':toCsv(d.categories||[],['name','type','planned',['archived',r=>r.archived?'yes':''],'id']),
     'history.csv':toCsv(d.history||[],[['at',r=>ms(r.at)],'entity','action','detail','reason','by','id']),
