@@ -74,3 +74,37 @@ describe('what-if planner (F-204)',()=>{
   it('extra debt payment shortens the clear date and costs budget',()=>{const r=whatIf({cats,income:152000,debts,scenario:{extraDebt:{debtId:'d1',amount:5000}}});expect(r.debtRows[0].monthsBefore).toBe(12);expect(r.debtRows[0].monthsAfter).toBe(6);expect(r.rows[0].after).toBe(20000);});
   it('a changed contribution moves the goal date',()=>{const r=whatIf({cats,income:152000,goals,scenario:{contribution:{fundId:'bike',monthly:50000}}});expect(r.goalRows[0].monthsBefore).toBe(8);expect(r.goalRows[0].monthsAfter).toBe(4);});
 });
+
+import {unusualExpense as oddOne,categoryHistory,debtMonthly,whatIf as plan,suggestBudgets,frequentItems as freq} from '../src/phase5/insights.js';
+import {pastTicks,quickItem,itemsFromTemplate} from '../src/lib/shop.js';
+describe('5a gap fixes',()=>{
+  it('never flags an expense under Rs. 1,000',()=>{
+    expect(oddOne({amount:900,history:[100,100,100,100,100]})).toBeNull();
+    expect(oddOne({amount:1000,history:[100,100,100,100,100]})).not.toBeNull();
+  });
+  it('history leaves out deleted, opening, refunded, other categories and the entry being edited',()=>{
+    const e=(id,x={})=>({id,categoryId:'food',amount:500,...x});
+    expect(categoryHistory([e('1'),e('2',{deleted:true}),e('3',{opening:true}),e('4',{refunded:500}),e('5',{categoryId:'misc'}),e('6')],'food','6')).toEqual([500]);
+  });
+  it('finds a monthly payment from the debt, the lease or past payments',()=>{
+    expect(debtMonthly({monthly:4000})).toEqual({amount:4000,source:'set'});
+    expect(debtMonthly({instalment:12000,term:12,finance:24000})).toEqual({amount:10000,source:'instalment'});
+    expect(debtMonthly({id:'d'},[{debtId:'d',principal:3000,date:'2026-11-10'}],'2026-12-10')).toEqual({amount:3000,source:'average'});
+    expect(debtMonthly({id:'d'},[],'2026-12-10').source).toBeNull();
+  });
+  it('what-if gives months for a debt with only payment history, and skips closed debts',()=>{
+    const w=plan({debts:[{id:'d',total:30000,paid:3000},{id:'z',total:5,status:'closed'}],payments:[{debtId:'d',principal:3000,date:'2026-11-10'}],today:'2026-12-10'});
+    expect(w.debtRows).toHaveLength(1);expect(w.debtRows[0]).toMatchObject({monthsBefore:9,monthsAfter:9,source:'average'});
+  });
+  it('suggests only with 3 months and a difference above 10%',()=>{
+    const cats=[{id:'food',name:'Food',type:'spending',planned:10000},{id:'misc',name:'Misc',type:'spending',planned:4000},{id:'bike',name:'Bike',type:'fund',planned:1}];
+    expect(suggestBudgets({cats,history:[{}]}).ready).toBe(false);
+    const r=suggestBudgets({cats,history:[{food:12000,misc:4100},{food:13000,misc:4200},{food:12500,misc:4000}]}).rows;
+    expect(r.map(x=>x.suggested)).toEqual([12500,null]);
+  });
+  it('quick add keeps the per-unit price and item type',()=>{
+    const s=freq(pastTicks([{done:true,name:'Soap',qty:3,actual:600,sub:'Toiletries'},{done:false,name:'Salt'}]));
+    expect(s).toHaveLength(1);expect(quickItem(s[0])).toMatchObject({name:'Soap',qty:3,planned:200,sub:'Toiletries'});
+    expect(itemsFromTemplate([{id:'a',name:'Gas',sub:'Gas'}])[0].sub).toBe('Gas');
+  });
+});

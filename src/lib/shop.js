@@ -9,4 +9,7 @@ export function listTotals(items){
 }
 export const listIdFor=pid=>`ess-${pid}`;
 // F-54: a month's list is the master template with every item unticked and the last price carried in.
-export const itemsFromTemplate=tpl=>tpl.map((t,i)=>({name:t.name,qty:t.qty||1,unit:t.unit||'',planned:t.lastPrice??t.price??0,actual:0,store:t.store||'',note:t.note||'',tag:t.tag||'essentials',done:false,templateId:t.id,order:i,lastPrice:t.lastPrice??t.price??0}));
+export const itemsFromTemplate=tpl=>tpl.map((t,i)=>({name:t.name,qty:t.qty||1,unit:t.unit||'',planned:t.lastPrice??t.price??0,actual:0,store:t.store||'',note:t.note||'',tag:t.tag||'essentials',sub:t.sub||'Other',done:false,templateId:t.id,order:i,lastPrice:t.lastPrice??t.price??0}));
+// F-58: ticked items from earlier lists (oldest first) as quick-add records. `price` is per unit, like an item's planned price.
+export const pastTicks=items=>items.filter(i=>i.done&&!i.removed).map(i=>({name:i.name,qty:i.qty||1,unit:i.unit||'',price:i.actual>0?Math.round(i.actual/(i.qty||1)):i.planned||0,tag:i.tag||'essentials',sub:i.sub||'Other'}));
+export const quickItem=s=>({name:s.name,qty:s.qty,unit:s.unit,planned:s.price,lastPrice:s.price,tag:s.tag,sub:s.sub,store:'',note:''});

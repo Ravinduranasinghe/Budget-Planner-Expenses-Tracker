@@ -2,6 +2,7 @@
 // No Firebase and no DOM. Money is whole rupees, dates are 'YYYY-MM-DD'. Nothing here writes to the ledger.
 import {diffDays} from '../lib/dates';
 import {fmt} from '../lib/money';
+import {pace,remainingOf} from '../lib/debt';
 
 const num=v=>Number.isFinite(v)?v:0;
 const round2=n=>Math.round(n*100)/100;
@@ -35,15 +36,17 @@ export function checkinNote(ci,period,fmtFn=fmt){
 }
 
 // ---------- F-194 unusual-spending alerts (never block saving) ----------
-export const DEFAULT_UNUSUAL={medianMultiple:3,averagePct:130,minSamples:5};
+export const DEFAULT_UNUSUAL={medianMultiple:3,averagePct:130,minSamples:5,minAmount:1000};
 export const unusualSettings=H=>({...DEFAULT_UNUSUAL,...(H?.unusual||{})});
 // An expense is unusual when it is more than N x the median of that category's earlier expenses.
 export function unusualExpense({amount,history=[],settings=DEFAULT_UNUSUAL}){
   const s={...DEFAULT_UNUSUAL,...settings},h=history.map(num).filter(x=>x>0);
-  if(h.length<s.minSamples||!(amount>0))return null;
+  if(h.length<s.minSamples||!(amount>=s.minAmount))return null; // 6.1: nothing under Rs. 1,000 is flagged
   const m=median(h);
   return m>0&&amount>m*s.medianMultiple?{kind:'expense',median:m,multiple:round2(amount/m),text:`${fmt(amount)} is ${round2(amount/m)} times the usual ${fmt(m)} for this category.`}:null;
 }
+// Earlier amounts in one category, from the ledger: deleted, opening and fully refunded entries are not spending.
+export const categoryHistory=(expenses=[],categoryId,excludeId=null)=>expenses.filter(e=>e.categoryId===categoryId&&e.id!==excludeId&&!e.deleted&&!e.opening).map(e=>num(e.amount)-num(e.refunded)).filter(x=>x>0);
 // A category is unusual when this period's use is above averagePct of its average over the previous periods (up to 3).
 export function unusualCategory({used,previous=[],settings=DEFAULT_UNUSUAL}){
   const s={...DEFAULT_UNUSUAL,...settings},p=previous.slice(-3).map(num).filter(x=>x>0);
@@ -88,28 +91,36 @@ export function itemSubTotals(items=[]){
 // past: [{name,qty,unit,price,tag}] from earlier ticks. Most frequent first, then most recent price; names matched ignoring case.
 export function frequentItems(past=[],{limit=8,exclude=[]}={}){
   const skip=new Set(exclude.map(n=>String(n).trim().toLowerCase())),m=new Map();
-  past.forEach((p,idx)=>{const k=String(p.name||'').trim().toLowerCase();if(!k||skip.has(k))return;const e=m.get(k)||{name:p.name.trim(),count:0,last:idx};e.count++;e.last=idx;e.qty=p.qty||1;e.unit=p.unit||'';e.price=p.price||0;e.tag=p.tag||'essentials';m.set(k,e);});
+  past.forEach((p,idx)=>{const k=String(p.name||'').trim().toLowerCase();if(!k||skip.has(k))return;const e=m.get(k)||{name:p.name.trim(),count:0,last:idx};e.count++;e.last=idx;e.qty=p.qty||1;e.unit=p.unit||'';e.price=p.price||0;e.tag=p.tag||'essentials';e.sub=p.sub||'Other';m.set(k,e);});
   return [...m.values()].sort((a,b)=>b.count-a.count||b.last-a.last).slice(0,limit).map(({last,...r})=>r);
 }
 
 // ---------- F-204 what-if planner (nothing is saved) ----------
 // scenario: {incomeDropPct, priceRises:[{categoryId,pct}], extraDebt:{debtId,amount}, contribution:{fundId,monthly}}
-export function whatIf({cats=[],income=0,debts=[],goals=[],scenario={}}){
+// The usual monthly payment of a debt: what was typed on the debt, else the lease instalment, else the average paid so far.
+export function debtMonthly(d,payments=[],today){
+  if(num(d.monthly)>0)return {amount:num(d.monthly),source:'set'};
+  // A lease instalment includes the finance charge; only the principal part lowers the balance.
+  if(num(d.instalment)>0)return {amount:Math.max(0,num(d.instalment)-(num(d.term)>0?Math.round(num(d.finance)/d.term):0)),source:'instalment'};
+  const avg=today?pace(d,payments,today).avg:0;
+  return avg>0?{amount:avg,source:'average'}:{amount:0,source:null};
+}
+export function whatIf({cats=[],income=0,debts=[],goals=[],scenario={},payments=[],today}){
   const s=scenario,inc=Math.round(num(income)*(1-num(s.incomeDropPct)/100));
   const rises=Object.fromEntries((s.priceRises||[]).map(r=>[r.categoryId,num(r.pct)]));
   const extra=s.extraDebt&&num(s.extraDebt.amount)>0?s.extraDebt:null;
   const contrib=s.contribution&&s.contribution.monthly>=0&&s.contribution.fundId?s.contribution:null;
   const rows=cats.filter(c=>!c.archived).map(c=>{
     let planned=Math.round(num(c.planned)*(1+(rises[c.id]||0)/100));
-    if(extra&&c.id==='debt')planned+=Math.round(extra.amount);
     if(contrib&&c.id===contrib.fundId)planned=Math.round(contrib.monthly);
+    if(extra&&c.id===(debts.find(d=>d.id===extra.debtId)?.type==='lease'?'bike':'debt'))planned+=Math.round(extra.amount);
     return {id:c.id,name:c.name,before:num(c.planned),after:planned,change:planned-num(c.planned)};
   });
   const planned=rows.reduce((t,r)=>t+r.after,0),before=rows.reduce((t,r)=>t+r.before,0);
-  const debtRows=debts.filter(d=>d.total>0).map(d=>{
-    const rem=Math.max(0,d.total-num(d.openingPaid)-num(d.paid)),pay=num(d.monthly),add=extra&&extra.debtId===d.id?num(extra.amount):0;
-    const m=(p)=>rem>0&&p>0?Math.ceil(rem/p):null;
-    return {id:d.id,name:d.name,remaining:rem,monthsBefore:m(pay),monthsAfter:m(pay+add)};
+  const debtRows=debts.filter(d=>d.status!=='closed').map(d=>{
+    const rem=remainingOf(d),{amount:pay,source}=debtMonthly(d,payments,today),add=extra&&extra.debtId===d.id?num(extra.amount):0;
+    const m=p=>rem===null?null:rem===0?0:p>0?Math.ceil(rem/p):null;
+    return {id:d.id,name:d.name,remaining:rem,monthly:pay,source,extra:add,monthsBefore:m(pay),monthsAfter:m(pay+add)};
   });
   const goalRows=goals.map(g=>{
     const gap=Math.max(0,num(g.estimate)-num(g.balance)),was=num(g.monthly),now=contrib&&contrib.fundId===g.id?num(contrib.monthly):was,m=p=>gap===0?0:p>0?Math.ceil(gap/p):null;
@@ -117,6 +128,18 @@ export function whatIf({cats=[],income=0,debts=[],goals=[],scenario={}}){
   });
   return {income:inc,incomeBefore:Math.round(num(income)),planned,plannedBefore:before,
     unallocated:inc-planned,unallocatedBefore:Math.round(num(income))-before,short:Math.max(0,planned-inc),rows:rows.filter(r=>r.change!==0),debtRows,goalRows};
+}
+
+// ---------- F-140 suggested budget (nothing changes until confirmed) ----------
+// history: [{categoryId:used}] for the 3 periods before this one; periods with no records are left out by the caller.
+export function suggestBudgets({cats=[],history=[],threshold=10}){
+  if(history.length<3)return {ready:false,have:history.length,rows:[]};
+  const rows=cats.filter(c=>!c.archived&&(c.type==='spending'||c.type==='fixed')).map(c=>{
+    const average=Math.round(history.slice(-3).reduce((t,s)=>t+num(s[c.id]),0)/3),planned=num(c.planned);
+    const differs=average>0&&(planned===0||Math.abs(average-planned)/planned*100>threshold);
+    return {id:c.id,name:c.name,planned,average,suggested:differs?Math.round(average/100)*100:null};
+  });
+  return {ready:true,have:3,rows};
 }
 
 // Settings written to the household document; invalid values are dropped, not saved.

@@ -2,12 +2,15 @@ import React,{useEffect,useState} from 'react';
 import {addExpense,editExpense,savePreset} from '../data';
 import {fmt} from '../lib/money';import {findDuplicate} from '../lib/calc';
 import {conflictMsg} from './ui';
+import {unusualExpense,categoryHistory} from '../phase5/insights';
 const KEYS=['1','2','3','4','5','6','7','8','9','0','00','⌫'];
 
 // F-32: big keypad, presets and recent categories; F-173: duplicate warning; F-181: stale-copy guard.
-export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh,user,today,startDay,edit,changed,onSaved,onClose}){
+export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh,user,today,startDay,edit,changed,onSaved,onClose,history=[],unusual}){
   const [amt,setAmt]=useState(edit?String(edit.amount):''),[cat,setCat]=useState(edit?.categoryId||''),[sub,setSub]=useState(edit?.subId||''),[date,setDate]=useState(edit?.date||today),[note,setNote]=useState(edit?.note||''),[method,setMethod]=useState(edit?.method||methods[0]),[acc,setAcc]=useState(edit?.accountId||'');
   const c=cats.find(x=>x.id===cat),ok=+amt>0&&cat&&!changed;
+  // F-194: a note only; saving is never blocked.
+  const odd=cat?unusualExpense({amount:+amt,history:categoryHistory(history,cat,edit?.id),settings:unusual}):null;
   const press=k=>setAmt(a=>k==='⌫'?a.slice(0,-1):(a+k).replace(/^0+/,'').slice(0,9));
   useEffect(()=>{ // physical keyboard on a computer
     const f=e=>{if(/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;if(/^\d$/.test(e.key))press(e.key);else if(e.key==='Backspace')press('⌫');};
@@ -36,5 +39,6 @@ export default function Add({accounts=[],cats,presets,methods,recent,expenses,hh
     <select aria-label="Payment method" value={method} onChange={e=>setMethod(e.target.value)}>{[...methods,...(edit&&!methods.includes(edit.method)?[edit.method]:[])].map(m=><option key={m}>{m}</option>)}</select>
     {accounts.length>0&&<select aria-label="Account" value={acc} onChange={e=>setAcc(e.target.value)}><option value="">Account (optional)</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}
     {!edit&&<button className="ghost" disabled={!ok} onClick={()=>{const n=prompt('Preset name (e.g. Bus fare)');if(n)savePreset(hh.id,{name:n,amount:Math.round(+amt),categoryId:cat,subId:sub||null,method}).catch(er=>alert(er.message));}}>Save as preset</button>}
+    {odd&&<div className="warnbox" role="status">Unusual amount: {odd.text} You can still save it.</div>}
     <button className="savebar" disabled={!ok} onClick={save}>{edit?'Save changes':'Save'}</button></div></div>;
 }
