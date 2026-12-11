@@ -21,7 +21,7 @@ describe('shopping tick creates exactly one expense',()=>{
     expect(ex[0].v).toMatchObject({amount:1300,categoryId:'essentials',subId:'e-groc',date:'2026-12-09',periodId:'2026-11-25',rev:0,deleted:false,merchant:'Keells',shopItem:'t-t1'});
     expect(find('households/h/periods/2026-11-25/summaries/essentials')[0].v).toMatchObject({used:{inc:1300},count:{inc:1},subs:{'e-groc':{inc:1300}}});
     expect(find('households/h/lists/ess-1/items/t-t1','update')[0].v).toMatchObject({done:true,actual:1300,lastPrice:1300});
-    expect(find('households/h/templateItems/tpl1','update')[0].v).toEqual({lastPrice:1300});
+    expect(find('households/h/templateItems/tpl1','update')[0].v).toEqual({lastPrice:1300,priceLog:[{date:'2026-12-09',price:1300}]});
     expect(all().filter(o=>o.path.includes('/expenses/'))).toHaveLength(1);});
   it('food tag goes to Food with no sub-category',async()=>{
     await D.tickItem('h',user,1,'l',{id:'i',name:'Biscuits',tag:'food'},null,{price:90,method:'Cash',date:'2026-12-09'});
