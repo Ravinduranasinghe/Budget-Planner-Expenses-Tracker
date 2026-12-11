@@ -3,7 +3,7 @@ import {db} from './firebase';
 import {SEED} from './lib/seed';
 import {periodFor} from './lib/period';
 import {fmt} from './lib/money';
-import {totalPlanned,validThresholds} from './lib/calc';import {parseTags} from './lib/tags';
+import {totalPlanned,validThresholds} from './lib/calc';import {parseTags} from './lib/tags';import {reportFailure} from './lib/sync';
 import {receiptId} from './lib/income';import {TAGS,itemExpenseId,listIdFor,itemsFromTemplate} from './lib/shop';import {renewalId} from './lib/pawn';
 import {ser,revive} from './lib/backup';import {addPricePoint} from './phase5/insights';
 const hh=id=>doc(db,'households',id);
@@ -65,7 +65,7 @@ export function addExpense(hid,user,startDay,e,batch){
   const id=e.id,p=periodFor(e.date,startDay),b=batch||writeBatch(db);
   const x={amount:e.amount,categoryId:e.categoryId,subId:e.subId||null,date:e.date,periodId:p.id,note:e.note||'',merchant:e.merchant||'',method:e.method};
   b.set(doc(db,'households',hid,'expenses',id),{...x,accountId:e.accountId||null,...(parseTags(e.tags).length?{tags:parseTags(e.tags)}:{}),...(e.receiptId?{receiptId:e.receiptId}:{}),rev:0,paidBy:user.uid,paidByName:user.displayName||'',deleted:false,createdBy:user.uid,createdAt:serverTimestamp()});
-  bump(b,hid,x,1);acctBump(b,hid,e.accountId,-x.amount);if(!batch)b.commit().catch(e=>console.error('addExpense',e));return {id,rev:0,...x,...(parseTags(e.tags).length?{tags:parseTags(e.tags)}:{})};
+  bump(b,hid,x,1);acctBump(b,hid,e.accountId,-x.amount);if(!batch)b.commit().catch(er=>{console.error('addExpense',er);reportFailure(id,er,()=>addExpense(hid,user,startDay,e));});return {id,rev:0,...x,...(parseTags(e.tags).length?{tags:parseTags(e.tags)}:{})};
 }
 // F-171: edit keeps old values in append-only history; summaries move with the entry (also across periods).
 export function editExpense(hid,user,startDay,old,e,reason=''){
