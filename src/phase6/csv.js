@@ -1,4 +1,5 @@
 // F-95: import expenses from CSV. Pure logic. Reads the app's own expenses.csv and simple "date,amount,category,note,method" files.
+import {round2} from '../lib/money';
 export function parseCsv(text){
   const rows=[];let row=[],cell='',q=false;const s=String(text).replace(/^﻿/,'');
   for(let i=0;i<s.length;i++){
@@ -33,7 +34,7 @@ export function readImport(text,{today}={}){
     // The app's export puts ' before text that a spreadsheet could run as a formula; take it off again.
     const get=k=>col[k]<0?'':String(r[col[k]]??'').trim().replace(/^'(?=[=+\-@])/,''),line=i+2;
     if(get('deleted').toLowerCase()==='yes'||get('opening').toLowerCase()==='yes'){skipped++;return;}
-    const date=toDate(get('date')),amount=Math.round(Number(get('amount').replace(/,/g,'').replace(/^(rs\.?|lkr)\s*/i,''))),category=get('category');
+    const date=toDate(get('date')),amount=round2(Number(get('amount').replace(/,/g,'').replace(/^(rs\.?|lkr)\s*/i,''))),category=get('category');
     const why=!date?'date not understood':today&&date>today?'date is in the future':!(amount>0)?'amount must be above 0':!category?'no category':'';
     if(why){bad.push({line,why});return;}
     const x={line,date,amount,category,sub:get('sub'),note:get('note'),merchant:get('merchant'),method:get('method'),sourceId:get('id')};

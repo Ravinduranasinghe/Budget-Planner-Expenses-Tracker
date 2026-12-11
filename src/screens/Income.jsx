@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {saveIncomeSource,markReceived,unmarkReceived,addOneOff} from '../data';
 import {fmt} from '../lib/money';
-import {Sheet,fire,whole,digits} from './ui';
+import {Sheet,fire,whole,digits,cash,cleanAmount} from './ui';
 const STATUS={received:['Received','ok'],late:['Late','over'],pending:['Expected','']};
 
 // F-06 sources, F-07 mark received, F-08 expected vs received with shortfall, F-09 one-off income.
@@ -35,9 +35,9 @@ export default function Income({hid,user,period,summary:S,users,today}){
 function Recv({s,today,onSave,onClose}){
   const [a,setA]=useState(String(s.expected)),[dt,setDt]=useState(today);
   return <Sheet title={`${s.name}: mark received`} onClose={onClose}>
-    <label className="mu">Actual amount (Rs.)<input inputMode="numeric" value={a} onChange={e=>setA(digits(e.target.value))}/></label>
+    <label className="mu">Actual amount (Rs.)<input inputMode="decimal" value={a} onChange={e=>setA(cleanAmount(e.target.value))}/></label>
     <label className="mu">Date received<input type="date" value={dt} onChange={e=>setDt(e.target.value)}/></label>
-    <button disabled={!(+a>0)||!dt} onClick={()=>onSave(whole(a),dt)}>Save</button></Sheet>;
+    <button disabled={!(+a>0)||!dt} onClick={()=>onSave(cash(a),dt)}>Save</button></Sheet>;
 }
 function Source({s,users,onSave,onClose}){
   const [name,setName]=useState(s?.name||''),[amt,setAmt]=useState(String(s?.expected??'')),[day,setDay]=useState(s?.expectedDay?String(s.expectedDay):''),[rec,setRec]=useState(s?.receiverUid||Object.keys(users)[0]||''),[why,setWhy]=useState('');
@@ -56,7 +56,7 @@ function OneOff({today,onSave,onClose}){
   const [label,setLabel]=useState(''),[a,setA]=useState(''),[dt,setDt]=useState(today);
   return <Sheet title="One-off income" onClose={onClose}>
     <input placeholder="What is it? (bonus, gift, refund)" value={label} onChange={e=>setLabel(e.target.value)}/>
-    <input inputMode="numeric" placeholder="Amount (Rs.)" value={a} onChange={e=>setA(digits(e.target.value))}/>
+    <input inputMode="decimal" placeholder="Amount (Rs.)" value={a} onChange={e=>setA(cleanAmount(e.target.value))}/>
     <input type="date" value={dt} onChange={e=>setDt(e.target.value)}/>
-    <button disabled={!label.trim()||!(+a>0)||!dt} onClick={()=>onSave({label:label.trim(),amount:whole(a),date:dt})}>Save</button></Sheet>;
+    <button disabled={!label.trim()||!(+a>0)||!dt} onClick={()=>onSave({label:label.trim(),amount:cash(a),date:dt})}>Save</button></Sheet>;
 }
